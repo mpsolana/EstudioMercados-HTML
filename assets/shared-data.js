@@ -173,8 +173,9 @@ const SharedData=(()=>{
    const writable=await handle.createWritable();try{await writable.write(result.bytes);await writable.close();}catch(error){await writable.abort().catch(()=>{});throw error;}
    const written=await handle.getFile(),sha256=await digest(await written.arrayBuffer());if(sha256!==await digest(result.bytes))throw Error('No se ha podido confirmar la copia escrita. Revisa el archivo antes de continuar.');
    Object.assign(loaded,{handle,name:handle.name,sha256,at:Date.now(),...(role==='categories'?{rfKeys:rfKeys(check)}:{})});const candidate=state.candidates.find(item=>item.id===loaded.id);if(candidate)Object.assign(candidate,{file:written,sha256});
-   state.batch='';announce(`Guardado local completado en ${handle.name}. OneDrive sincronizará el archivo con SharePoint; comprueba su estado de sincronización.`);return state.notice;
-  },{title:'Guardando cambios en la BBDD de origen',done:'Excel de origen actualizado'});}finally{state.busy=false;render();}
+   const sheets=[...new Set(result.edits.map(edit=>edit.sheet))];
+   state.batch='';announce(`Guardado local completado en ${handle.name}: ${result.changes} celdas verificadas. Hojas: ${sheets.join(', ')}. OneDrive sincronizará el archivo con SharePoint; comprueba su estado de sincronización.`);return state.notice;
+  },{title:'Guardando cambios en la BBDD de origen',done:result=>result});}catch(error){announce(`No se ha completado el guardado: ${error.message}`);throw error;}finally{state.busy=false;render();}
  }
  const categorySpecs={mapping:{name:'Categorización',keys:['ISIN']},yahoo:{name:'Yahoo tickers',keys:['ISIN']},rf:{name:'Renta fija',keys:['Tipo','Identificador'],percentPoints:['YTM (%)']},bands:{name:'Limites RV',keys:['Perfil'],percentPoints:['Banda inferior','Banda superior','Max RV']},house:{name:'Fondos Santalucia',keys:['ISIN'],percentPoints:['TER (%)']},cash:{name:'Correspondencias efectivo',keys:['Cuenta efectivo'],replaceRows:true}};
  function prepareExposureUnits(original,updated){
@@ -205,12 +206,14 @@ const SharedData=(()=>{
   }
  }
  async function saveCategoryView(view){
-  if(view&&!categorySpecs[view])throw Error('Sección de categorización desconocida.');
-  const specs=view?[categorySpecs[view]]:Object.values(categorySpecs);
+  const views=view==='pending'?OverviewPanel.dirtyViews():view?[view]:Object.keys(categorySpecs);
+  if(views.some(key=>!categorySpecs[key]))throw Error('Sección de categorización desconocida.');
+  if(!views.length){const message='No hay cambios pendientes de guardar. Completa o modifica algún dato antes de guardar.';OverviewPanel.categorySaved(null,message);return message;}
+  const specs=views.map(key=>categorySpecs[key]);
   const message=await save('categories',original=>{
    const book=OverviewPanel.exportCategories({returnWorkbook:true});
-   if(!view||view==='mapping')prepareExposureUnits(original,book);
-   else if(['yahoo','rf','house'].includes(view)){
+   if(views.includes('mapping'))prepareExposureUnits(original,book);
+   else if(views.some(key=>['yahoo','rf','house'].includes(key))){
     // Append new position identifiers without saving unrelated draft classifications.
     const sheet=original.Sheets[findSheet(original,['Categorización'])],rows=sheet?XLSX.utils.sheet_to_json(sheet,{header:1,range:0}):[];
     const header=rows.findIndex(row=>row.some(value=>core.key(value)==='isin')),idCol=header<0?-1:rows[header].findIndex(value=>core.key(value)==='isin');
@@ -221,13 +224,13 @@ const SharedData=(()=>{
     specs.push(categorySpecs.mapping);
    }
    return book;
-  },specs);OverviewPanel.categorySaved(view,message);return message;
+  },specs);for(const key of views)OverviewPanel.categorySaved(key,message);return message;
  }
  async function saveModel(){
   const mode=GdcModel.state.mode,specs=[],book=original=>{
    if(GdcModel.state.mode!==mode)throw Error('El tipo de cartera ha cambiado durante el guardado. Vuelve a pulsar Actualizar.');
    const result=GdcModel.exportExcel({returnWorkbook:true,includeHistory:false});if(!result)throw Error('No hay cartera modelo para guardar.');
-   const identities={'Asignacion':['Modelo','Categoria GDC'],[mode+' Estado']:['Modelo','Categoria GDC','ISIN'],[mode+' Score']:['ISIN contratado'],[mode+' Nombres']:['ISIN'],'GDC RF':['Tipo','Identificador'],'GDC Expected':['Tipo','Ticker'],'GDC Views':['Fecha','Categoria GDC'],'Tipo Modelo':['Tipo']};
+   const identities={'Asignacion':['Modelo','Categoria GDC'],[mode+' Estado']:['Modelo','Categoria GDC','ISIN'],[mode+' Edicion']:['Modelo','Categoria GDC','Lado','Orden'],[mode+' Parametros']:['Parametro'],[mode+' Score']:['ISIN contratado'],[mode+' Nombres']:['ISIN'],'GDC RF':['Tipo','Identificador'],'GDC Expected':['Tipo','Ticker'],'GDC Views':['Fecha','Categoria GDC'],'Tipo Modelo':['Tipo']};
    for(const name of result.SheetNames){
     const header=XLSX.utils.sheet_to_json(result.Sheets[name],{header:1,range:0})[0]||[],spec={name,replaceRows:true,percentPoints:header.filter(value=>String(value).includes('%')),...(identities[name]?{keys:identities[name]}:{})};
     if(name==='Carteras Modelo'){

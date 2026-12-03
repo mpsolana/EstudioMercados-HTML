@@ -26,7 +26,7 @@ const PortfolioLoading=(()=>{
         dialog.querySelector('h2').textContent=options.title||'Preparando datos y análisis';dialog.querySelector('progress').value=0;
         const timer=setInterval(()=>{dialog.querySelector('[data-loading-elapsed]').textContent=`Tiempo transcurrido: ${Math.floor((Date.now()-started)/1000)} s · ${labelNow}`;},1000);
         dialog.showModal();
-        try{await phase(5,options.start||'Leyendo y validando el archivo…');const result=await task();await settled();await phase(95,'Terminando gráficos y vistas secundarias…');await FinancialVisuals.settled();await phase(100,options.done||'Carga completa');return result;}
+        try{await phase(5,options.start||'Leyendo y validando el archivo…');const result=await task();await settled();await phase(95,'Terminando gráficos y vistas secundarias…');await FinancialVisuals.settled();await phase(100,typeof options.done==='function'?options.done(result):options.done||'Carga completa');return result;}
         finally{clearInterval(timer);active=false;dialog.close();}
     }
     return {run,phase,update,withRange,track,settled,get active(){return active;}};

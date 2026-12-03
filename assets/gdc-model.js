@@ -441,9 +441,10 @@ const GdcModel=(()=>{
         add('Carteras Modelo',[['Categoria','Subcategoria',...state.models.map(item=>item.name)],...original.map(row=>[row.generic,row.subcategories.join('; '),...state.models.map(item=>item.rows.find(candidate=>candidate.id===row.id)?.weight||0)])]);
         const summary=[[`Comité ${modePrefix()} · benchmark frente a cartera`],['Fecha',date],['Barras: █ RV · ▒ RF · ░ Otros; cada símbolo representa aproximadamente 2 puntos porcentuales'],['Posición en banda (%) = (RV cartera - mínimo RV) / (máximo RV - mínimo RV) × 100; 0% límite inferior, 50% neutral, 100% límite superior.'],[],['Perfil','Banda RV','Neutral RV (%)','Posición en banda (%)','RV benchmark (%)','RV cartera (%)','RF cartera (%)','Otros cartera (%)','Peso total cartera (%)','Estado','RV / RF / Otros · cartera']];
         summary.at(-1).push('YTM bench RF (%)','Dur. bench RF (años)','Cobertura bench RF (%)','YTM cartera RF (%)','Dur. cartera RF (años)','Cobertura cartera RF (%)');
+        const editionRows=[['Modelo','Categoria GDC','Lado','Orden','ISIN','Peso (%)','Mantener actuales','Compartir actuales','Compartir propuesta']];
         const allocationRows=[['Modelo','Categoria GDC','Peso benchmark (%)','Peso cartera (%)','Tipo activo','Perfil RV']];
         const monthly=[['Modelo','Categoria GDC','ISIN','Peso dentro categoria (%)','Peso categoria cartera (%)','Peso benchmark (%)','Fecha','Nombre fondo']];
-        const usedNames=new Set(['resumen','carteras modelo','gdc estado','gici estado','gdc nombres','gici nombres','gdc views','gdc expected','gdc rf','gdc score','gici score','tipo modelo','asignacion']),profileSheets=[];
+        const usedNames=new Set(['resumen','carteras modelo','gdc estado','gici estado','gdc edicion','gici edicion','gdc parametros','gici parametros','gdc nombres','gici nombres','gdc views','gdc expected','gdc rf','gdc score','gici score','tipo modelo','asignacion']),profileSheets=[];
         const tabName=name=>{const base=String(name||'Perfil').replace(/[\\/?*\[\]:]/g,' ').trim().slice(0,26)||'Perfil';let candidate=base,n=2;while(usedNames.has(candidate.toLowerCase()))candidate=`${base.slice(0,26-String(n).length-1)} ${n++}`;usedNames.add(candidate.toLowerCase());return candidate;};
         state.models.forEach(portfolio=>{
             const values=core.allocation(portfolio),band=values.band,inside=band&&values.portfolioRv>=band[0]-1e-6&&values.portfolioRv<=band[1]+1e-6;
@@ -454,6 +455,9 @@ const GdcModel=(()=>{
             detail.splice(-2,0,['YTM benchmark RF (%)',cell(rf.benchmark.ytm)],['Duración benchmark RF (años)',cell(rf.benchmark.duration)],['YTM cartera RF (%)',cell(rf.portfolio.ytm)],['Duración cartera RF (años)',cell(rf.portfolio.duration)]);
             portfolio.rows.forEach(row=>{
                 allocationRows.push([portfolio.name,row.generic,row.weight,row.portfolioWeight,row.assetType,portfolio.profile]);
+                for(const [side,positions] of [['Actual',row.currentPositions],['Propuesta',row.proposedPositions]]){
+                    (positions.length?positions:[{isin:'',share:0}]).forEach((item,index)=>editionRows.push([portfolio.name,row.generic,side,index+1,item.isin,item.share,row.keepCurrent?'SI':'NO',sharedCurrent.has(row.id)?'SI':'NO',sharedProposal.has(row.id)?'SI':'NO']));
+                }
                 const selectedPositions=row.keepCurrent?row.currentPositions:row.proposedPositions;
                 selectedPositions.filter(item=>item.isin).forEach(item=>monthly.push([portfolio.name,row.generic,item.isin,item.share,row.portfolioWeight,row.weight,date,fundName(item.isin)]));
                 const entries=selectedPositions.length?selectedPositions:[{isin:'',share:0}];
@@ -466,14 +470,15 @@ const GdcModel=(()=>{
         state.models.forEach(portfolio=>summary.push([portfolio.name,categories.map((name,index)=>String.fromCharCode(65+index%26).repeat(Math.round((portfolio.rows.find(row=>row.generic===name)?.portfolioWeight||0)/2))).join(''),...categories.map(name=>portfolio.rows.find(row=>row.generic===name)?.portfolioWeight||0)]));
         summary.push([],['Asignacion por categoria generica · benchmark frente a cartera'],['Perfil','Categoria','Tipo','Benchmark (%)','Cartera (%)','Desviacion (pp)','Barra cartera']);
         state.models.forEach(portfolio=>portfolio.rows.forEach(row=>summary.push([portfolio.name,row.generic,row.assetType,row.weight,row.portfolioWeight,row.portfolioWeight-row.weight,'█'.repeat(Math.round(row.portfolioWeight/2))])));
-        add('Resumen',summary);profileSheets.forEach(([name,grid])=>add(name,grid));add('Asignacion',allocationRows);add(`${modePrefix()} Estado`,monthly);add('Tipo Modelo',[['Tipo','Fecha'],[modePrefix(),date]]);
+        add('Resumen',summary);profileSheets.forEach(([name,grid])=>add(name,grid));add('Asignacion',allocationRows);add(`${modePrefix()} Estado`,monthly);add(`${modePrefix()} Edicion`,editionRows);add('Tipo Modelo',[['Tipo','Fecha'],[modePrefix(),date]]);
         const selectedIsins=[...new Set(state.models.flatMap(portfolio=>portfolio.rows.flatMap(row=>[...row.currentPositions,...row.proposedPositions].map(item=>item.isin))))].filter(Boolean);
         add(`${modePrefix()} Score`,[['ISIN contratado','Clase utilizada para score','Score utilizado','Score original','TER contratado (%)','Selección manual','Certeza'],...selectedIsins.map(isin=>{const fund=scoredFund(isin);return [isin,fund?.scoreClassIsin||isin,Number.isFinite(fund?.score)?fund.score:'',Number.isFinite(fund?.scoreOriginal)?fund.scoreOriginal:'',Number.isFinite(fund?.ter)?fund.ter:'',state.scoreClassByIsin[isin]?'Sí':'No',fund?.scoreClassMatch||''];})]);
         const views=core.appendCommitteeViews(state.viewHistory,date,committeeCategories().map(row=>row.generic),state.views);
         add('GDC Views',[['Fecha','Categoria GDC','Vista','Comentario'],...views.map(item=>[item.date,item.category,item.view,item.comment])]);
         add('GDC Expected',[['Tipo','Ticker','Retorno esperado (%)','Riesgo esperado (%)','Tasa libre riesgo (%)','Indice Morningstar','Historico desde','Historico hasta','Rolling 12M min (%)','Periodo min','Rolling 12M max (%)','Periodo max','CAGR (%)','Vol anual (%)','Max drawdown (%)','Rango 1A 95% min (%)','Rango 1A 95% max (%)','Sharpe esperado'],['PARAMETRO','','','',state.riskFreePct],...expectedTickers().map(ticker=>{const item=state.expected[ticker]||{},stats=benchmarkStats(ticker),ret=Number.isFinite(item.returnPct)?item.returnPct/100:stats.cagr,risk=Number.isFinite(item.riskPct)?item.riskPct/100:stats.vol,projection=core.projection(ret,risk,state.riskFreePct/100),cell=value=>Number.isFinite(value)?value*100:'';return ['INDICE',ticker,Number.isFinite(item.returnPct)?item.returnPct:'',Number.isFinite(item.riskPct)?item.riskPct:'','',benchmarkInfo(ticker).name,stats.from||'',stats.to||'',cell(stats.rollingMin?.value),stats.rollingMin?`${stats.rollingMin.from} a ${stats.rollingMin.to}`:'',cell(stats.rollingMax?.value),stats.rollingMax?`${stats.rollingMax.from} a ${stats.rollingMax.to}`:'',cell(stats.cagr),cell(stats.vol),cell(stats.drawdown),cell(projection.min),cell(projection.max),Number.isFinite(projection.sharpe)?projection.sharpe:''];})]);
         add('GDC RF',[['Tipo','Identificador','Duracion modificada (anos)','YTM (%)'],...Object.entries(state.rfMetrics).map(([key,item])=>[key[0]==='B'?'INDICE':'FONDO',key.slice(2),Number.isFinite(item.duration)?item.duration:'',Number.isFinite(item.ytm)?item.ytm:''])]);
-        if(Object.keys(state.fundNames).length)add(`${modePrefix()} Nombres`,[['ISIN','Nombre fondo'],...Object.entries(state.fundNames)]);
+        add(`${modePrefix()} Nombres`,[['ISIN','Nombre fondo'],...Object.entries(state.fundNames)]);
+        add(`${modePrefix()} Parametros`,[['Parametro','Valor'],['Perfil seleccionado',model()?.name||''],['Fecha del comite',date]]);
         const meta=Object.entries(state.benchmarkMeta).filter(([ticker])=>ticker===ticker.toUpperCase());
         if(meta.length)add('bench categ',[['ticker','name','asset class'],...meta.map(([ticker,item])=>[ticker,item.name,item.assetClass])]);
         const addHistory=(name,source)=>{const tickers=Object.keys(source),dates=[...new Set(tickers.flatMap(ticker=>(source[ticker]?.data||source[ticker]||[]).map(point=>new Date(point.date).toISOString().slice(0,10))))].sort();if(!dates.length)return;
@@ -564,6 +569,19 @@ const GdcModel=(()=>{
             row.currentPositions=[...unique].map(([isin,share])=>({isin,share:share/total*100}));
             row.proposedPositions=row.currentPositions.map(item=>({...item}));row.keepCurrent=true;count+=row.currentPositions.length;
         }));
+        const editionSheet=findSheet(workbook,[`${modePrefix()} Edicion`]);
+        if(editionSheet){const entries=committeeRows(workbook,editionSheet);for(const portfolio of state.models)for(const row of portfolio.rows){
+            const matches=entries.filter(item=>core.key(firstValue(item,['Modelo']))===core.key(portfolio.name)&&core.key(firstValue(item,['Categoria GDC']))===core.key(row.generic));if(!matches.length)continue;
+            for(const [side,key] of [['Actual','currentPositions'],['Propuesta','proposedPositions']])row[key]=matches.filter(item=>core.key(firstValue(item,['Lado']))===core.key(side)).sort((a,b)=>Number(firstValue(a,['Orden']))-Number(firstValue(b,['Orden']))).map(item=>({isin:normalizeIsin(firstValue(item,['ISIN'])),share:parseNumber(firstValue(item,['Peso (%)']))})).filter(item=>item.isin&&Number.isFinite(item.share)&&item.share>=0);
+            row.keepCurrent=String(firstValue(matches[0],['Mantener actuales'])).toUpperCase()==='SI';
+            if(String(firstValue(matches[0],['Compartir actuales'])).toUpperCase()==='SI')sharedCurrent.add(row.id);
+            if(String(firstValue(matches[0],['Compartir propuesta'])).toUpperCase()==='SI')sharedProposal.add(row.id);
+        }}
+        const settingsSheet=findSheet(workbook,[`${modePrefix()} Parametros`]);
+        if(settingsSheet){const settings=Object.fromEntries(committeeRows(workbook,settingsSheet).map(item=>[firstValue(item,['Parametro']),firstValue(item,['Valor'])]));
+            const selected=state.models.findIndex(item=>item.name===settings['Perfil seleccionado']);if(selected>=0)state.selected=selected;
+            const date=String(settings['Fecha del comite']||'');if(/^\d{4}-\d{2}-\d{2}$/.test(date))state.committeeDate=date;
+        }
         if(!count&&!weights)throw new Error('No hay modelos y categorias coincidentes con las carteras cargadas.');
         invalidateReport();render();return {positions:count,weights};
     }
@@ -799,6 +817,9 @@ const GdcModel=(()=>{
         panel.querySelector('#gdcHistorySelect').addEventListener('change',showHistory);
         panel.querySelector('#gdcHistoryPdf').addEventListener('click',async()=>{try{await ReportDesign.downloadPdf(await historicalReport(),`${modePrefix()}_comparativa_${model().name.replace(/[^a-z0-9_-]/gi,'_')}.pdf`);}catch(error){panel.querySelector('#gdcHistoryStatus').textContent=error.message;}});
         panel.querySelector('#gdcHistoryExcel').addEventListener('click',()=>{try{exportHistoryExcel();}catch(error){panel.querySelector('#gdcHistoryStatus').textContent=error.message;}});
+        panel.querySelector('#gdcPriorFile').closest('label').hidden=true;
+        panel.querySelector('#gdcPriorFile').closest('label').style.display='none';
+        panel.querySelector('#gdcModels').hidden=true;panel.querySelector('#gdcModels').style.display='none';
         panel.querySelector('#gdcPriorFile').addEventListener('change',importPriorFile);
         document.getElementById('giciPriorFile').addEventListener('change',async event=>{const file=event.target.files?.[0];if(!file)return;try{const workbook=await readWorkbook(file),typeSheet=findSheet(workbook,['Tipo Modelo']),tag=typeSheet?String(XLSX.utils.sheet_to_json(workbook.Sheets[typeSheet])[0]?.Tipo||'').toUpperCase():'';if(tag!=='GICI'&&!findSheet(workbook,['GICI Estado']))throw new Error('El archivo no corresponde a un comité GICI.');switchMode('GICI');loadPriorWorkbook(workbook);state.source=file.name;if(window.APP_CONFIDENTIAL)await SharedData.register('gici',file);render();document.getElementById('scoringDataStatus-gici').textContent=file.name;panel.querySelector('#gdcStatus').textContent=`Comité GICI importado: ${file.name}`;}catch(error){document.getElementById('scoringDataStatus-gici').textContent=`Error: ${error.message}`;panel.querySelector('#gdcStatus').textContent=error.message;}finally{event.target.value='';}});
         panel.querySelectorAll('[data-gdc-mode]').forEach(button=>button.addEventListener('click',()=>switchMode(button.dataset.gdcMode)));
