@@ -1,4 +1,7 @@
 const OverviewPanel=(()=>{
+    const dirtyViews=new Set();
+    function markDirty(view=state.categoryView){dirtyViews.add(view);state.categoryDirty=true;state.sourceSaveStatus='Cambios pendientes de guardar en origen.';}
+    function categorySaved(view,message){if(view)dirtyViews.delete(view);else dirtyViews.clear();state.categoryDirty=dirtyViews.size>0;state.sourceSaveStatus=message;}
     const state={positions:[],clients:[],categories:new Map(),yahooTickers:new Map(),yahooSeries:new Map(),yahooLoading:false,cashOverrides:new Map(),balanceLinks:{},balances:[],balanceFile:'',balanceDate:null,positionsDate:null,positionsDateSource:'',balanceDateSource:'',fxRates:{},fxSource:{},includeCash:true,bands:{muy_conservador:[0,15],prudente:[15,30],equilibrado:[30,50],decidido:[50,75],muy_arriesgado:[75,100]},houseFunds:new Map(),positionsFile:'',controlFile:'',categoryFile:'',categoryDirty:false,tab:'summary',categoryView:'mapping',selected:'',selectedFund:'',search:'',fundSort:'amount',fundType:'all',fundProduct:'all',fundCategory:'all',validityType:'all',validityStatus:'all',levelSort:'base',levelDescending:true};
     const esc=value=>escapeHtml(OverviewCore.repairText(value));
     const money=value=>Number.isFinite(value)?new Intl.NumberFormat('es-ES',{style:'currency',currency:'EUR',maximumFractionDigits:0}).format(value):'—';
@@ -76,7 +79,9 @@ const OverviewPanel=(()=>{
     }
     async function importCategories(file){
         if(!file)return;
-        return loadCategoriesWorkbook(await readWorkbook(file),file.name);
+        const book=await readWorkbook(file),result=loadCategoriesWorkbook(book,file.name);
+        if(window.APP_CONFIDENTIAL&&typeof SharedData!=='undefined')await SharedData.register('categories',file,book);
+        return result;
     }
     async function importBalances(file){
         if(!file)return;
@@ -111,14 +116,14 @@ const OverviewPanel=(()=>{
             const assetType=String(row['Tipo Activo']??row['TIPO ACTIVO']??looseRowValue(row,['Tipo','RV/RF'])??'').trim();
             next.set(isin,{isin,generic,benchCategory:String(looseRowValue(row,['TIPO ACTIVO VS BENCH'])||'').trim(),type:categoryType(assetType),assetType:assetType||'',productType:String(looseRowValue(row,['TIPO PRODUCTO'])||'').trim(),instrument:String(looseRowValue(row,['INSTRUMENTO','Nombre'])||'').trim(),currency:String(looseRowValue(row,['DIVISA'])||'').trim(),hedge:String(looseRowValue(row,['HEDGE'])||'').trim(),strategy:String(looseRowValue(row,['ESTRATEGIA DE INVERSIÓN','ESTRATEGIA DE INVERSION'])||'').trim(),eurExpo:exposure(looseRowValue(row,['EUR EXPO'])),usdExpo:exposure(looseRowValue(row,['USD EXPO'])),otherExpo:exposure(looseRowValue(row,['OTROS EXPO','OTROS EXP','OTROS EX']))});
         }
-        state.categories=next;state.categoryFile=fileName;state.categoryDirty=false;
+        state.categories=next;state.categoryFile=fileName;state.categoryDirty=false;state.sourceSaveStatus='';dirtyViews.clear();
         const yahooSheet=findSheet(workbook,['Yahoo tickers','Tickers Yahoo']);
         state.yahooTickers=new Map(yahooSheet?sheetRowsFromHeader(workbook,yahooSheet).map(row=>[normalizeIsin(looseRowValue(row,['ISIN'])),String(looseRowValue(row,['Ticker Yahoo','Ticker YF'])||'').trim().toUpperCase()]).filter(([isin,ticker])=>isin&&ticker):[]);
         state.yahooSeries.clear();
         const rfSheet=findSheet(workbook,['Renta fija','RF']);
         if(rfSheet){
             const rows=sheetRowsFromHeader(workbook,rfSheet),entries=rows.map(row=>{const kind=OverviewCore.key(looseRowValue(row,['Tipo'])),identifier=OverviewCore.id(looseRowValue(row,['Identificador','ISIN','Ticker'])),key=`${kind==='indice'||kind==='benchmark'?'B':'F'}:${identifier}`;return [key,{duration:exposure(looseRowValue(row,['Duracion modificada (anos)','Duración modificada (años)','Duración'])),ytm:exposure(looseRowValue(row,['YTM (%)','YTM']))}];}).filter(([key])=>/^[BF]:[A-Z0-9]+$/.test(key));
-            GdcModel.mergeRfMetrics(entries);render();
+            GdcModel.mergeRfMetrics(entries,{replace:true});render();
         }
         else render();
         const bandSheet=findSheet(workbook,['Limites RV','Límites RV']);
@@ -136,7 +141,7 @@ const OverviewPanel=(()=>{
         render();
         loadYahooSeries();
     }
-    function exportCategories(){
+    function exportCategories({returnWorkbook=false}={}){
         if(!window.XLSX)throw new Error('No se ha cargado XLSX.');
         const workbook=XLSX.utils.book_new(),known=effectiveCategories();
         for(const position of state.positions)if(!known.has(position.isin))known.set(position.isin,{isin:position.isin,generic:'',type:''});
@@ -153,14 +158,16 @@ const OverviewPanel=(()=>{
         for(const fund of data().funds)houseInventory.set(fund.isin,fund);
         const house=[['ISIN','Instrumento','Es fondo casa','TER (%)'],...[...houseInventory.values()].sort((a,b)=>a.isin.localeCompare(b.isin)).map(fund=>{const item=houseInfo(fund);return [fund.isin,fund.name,item.house===true?'SI':item.house===false?'NO':'REVISAR',Number.isFinite(item.ter)?item.ter:''];})];
         XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet(house),'Fondos Santalucia');
+        if(returnWorkbook)return workbook;
         XLSX.writeFile(workbook,'Categorizacion_carteras.xlsx');
-        state.categoryDirty=false;render();
+        if(!window.APP_CONFIDENTIAL)state.categoryDirty=false;render();
     }
-    function saveCategory(form){
+    function saveCategory(form,{commit=true}={}){
         const isin=normalizeIsin(form.dataset.isin),generic=form.querySelector('[name="generic"]').value.trim(),type=form.querySelector('[name="type"]').value;
         if(!isin||!generic||!['RV','RF','Otros'].includes(type))throw new Error('Indica categoría genérica y tipo RV, RF u Otros.');
         const prior=state.categories.get(isin)||{},source=state.positions.find(row=>row.isin===isin),read=name=>form.querySelector(`[name="${name}"]`)?.value.trim()||'';
-        state.categories.set(isin,{...prior,isin,generic,benchCategory:read('benchCategory'),type,assetType:{RV:'RENTA VARIABLE',RF:'RENTA FIJA',Otros:'OTROS'}[type],productType:read('productType')||source?.productType||'',instrument:read('instrument')||source?.name||'',currency:read('currency'),hedge:read('hedge'),strategy:read('strategy'),eurExpo:exposure(read('eurExpo')),usdExpo:exposure(read('usdExpo')),otherExpo:exposure(read('otherExpo'))});state.categoryDirty=true;render();
+        const record={...prior,isin,generic,benchCategory:read('benchCategory'),type,assetType:{RV:'RENTA VARIABLE',RF:'RENTA FIJA',Otros:'OTROS'}[type],productType:read('productType')||source?.productType||'',instrument:read('instrument')||source?.name||'',currency:read('currency'),hedge:read('hedge'),strategy:read('strategy'),eurExpo:exposure(read('eurExpo')),usdExpo:exposure(read('usdExpo')),otherExpo:exposure(read('otherExpo'))};
+        if(!commit)return record;state.categories.set(isin,record);markDirty('mapping');render();
     }
     function categorySuggestion(fund){
         const record=fundUniverseState?.isinIndex?.get(fund.isin);
@@ -174,7 +181,7 @@ const OverviewPanel=(()=>{
     function acceptSuggestions(){
         const suggestions=data().funds.filter(fund=>!state.categories.get(fund.isin)?.generic).map(categorySuggestion).filter(Boolean);
         for(const suggestion of suggestions)state.categories.set(suggestion.isin,{...state.categories.get(suggestion.isin),...suggestion});
-        if(suggestions.length)state.categoryDirty=true;
+        if(suggestions.length)markDirty('mapping');
         render();
     }
     function houseInfo(fund){
@@ -498,8 +505,12 @@ const rows=result.funds.filter(row=>(!state.search||OverviewCore.id(`${row.isin}
         const root=document.getElementById('overviewPanel');if(!root)return;
         const result=data(),tabs=[['summary','Resumen'],['clients','Clientes'],['planning','Planificación financiera'],['funds','Fondos y AUM'],['levels','Niveles'],['limits','Límites RV'],['validity','Vigencias'],['categories','Categorización'],['parameters','Parametrización']];
         const content=state.tab==='summary'?summary(result):state.tab==='clients'?clients(result):state.tab==='planning'?FinancialPlanning.panel(result,state.selected):state.tab==='funds'?funds(result):state.tab==='levels'?levels(result):state.tab==='limits'?`<h3>Control de bandas de renta variable</h3><p class="overview-context">RV sobre posiciones más efectivo numérico confirmado. Sin efectivo o clasificación completa, la posición en banda es orientativa y el cumplimiento no se verifica.</p>${limitTable(result.accounts)}`:state.tab==='validity'?vigencias(result):state.tab==='categories'?categories(result):parameters(result);
-        root.innerHTML=`<header class="overview-heading"><div><h2>Panel de control patrimonial</h2><p>Seguimiento de clientes, asignación y vigencias</p></div><img src="assets/santalucia-gestion-patrimonial.png" alt="Santalucía Asset Management"></header><div class="overview-sources"><div><span>Posiciones</span><strong>${state.positionsFile?esc(state.positionsFile):'Pendiente'}</strong><button data-open-positions><i class="fa-solid fa-upload" aria-hidden="true"></i> Cargar en Análisis Cartera</button></div><div><span>Control de clientes</span><strong>${state.controlFile?`${state.clients.length} registros · ${esc(state.controlFile)}`:'Pendiente'}</strong><label><i class="fa-solid fa-file-excel" aria-hidden="true"></i> Importar Excel<input type="file" data-import-control accept=".xlsx,.xls" hidden></label></div><div><span>Categorización</span><strong>${result.funds.length-result.unknownCategories.length}/${result.funds.length} activos clasificados${state.categoryFile?` · ${esc(state.categoryFile)}`:''}${state.categoryDirty?' · Cambios sin exportar':''}</strong><label><i class="fa-solid fa-file-excel" aria-hidden="true"></i> Importar Excel<input type="file" data-import-categories accept=".xlsx,.xls" hidden></label><button data-export-categories title="Descargar categorización y base RF actualizadas"><i class="fa-solid fa-download" aria-hidden="true"></i> Descargar</button></div></div><p class="overview-privacy">Los datos personales se procesan solo en esta sesión del navegador. No se guardan en el servidor ni en el repositorio. <button data-clear-control>Retirar control de clientes</button></p><nav class="overview-tabs" aria-label="Vistas del panel">${tabs.map(([id,label])=>`<button data-tab="${id}" aria-current="${state.tab===id?'page':'false'}">${label}</button>`).join('')}</nav><section class="overview-content">${content}</section><p id="overviewStatus" role="status" class="overview-status"></p>`;
+        root.innerHTML=`<header class="overview-heading"><div><h2>Panel de control patrimonial</h2><p>Seguimiento de clientes, asignación y vigencias</p></div><img src="assets/santalucia-gestion-patrimonial.png" alt="Santalucía Asset Management"></header><div class="overview-sources"><div><span>Posiciones</span><strong>${state.positionsFile?esc(state.positionsFile):'Pendiente'}</strong><button data-open-positions><i class="fa-solid fa-upload" aria-hidden="true"></i> Cargar en Análisis Cartera</button></div><div><span>Control de clientes</span><strong>${state.controlFile?`${state.clients.length} registros · ${esc(state.controlFile)}`:'Pendiente'}</strong><label><i class="fa-solid fa-file-excel" aria-hidden="true"></i> Importar Excel<input type="file" data-import-control accept=".xlsx,.xls" hidden></label></div><div><span>Categorización</span><strong>${result.funds.length-result.unknownCategories.length}/${result.funds.length} activos clasificados${state.categoryFile?` · ${esc(state.categoryFile)}`:''}${state.categoryDirty?(window.APP_CONFIDENTIAL?' · Cambios sin guardar en origen':' · Cambios sin exportar'):''}</strong><label><i class="fa-solid fa-file-excel" aria-hidden="true"></i> Importar Excel<input type="file" data-import-categories accept=".xlsx,.xls" hidden></label><button data-export-categories title="Descargar categorización y base RF actualizadas"><i class="fa-solid fa-download" aria-hidden="true"></i> Descargar</button></div></div><p class="overview-privacy">Los datos personales se procesan solo en esta sesión del navegador. No se guardan en el servidor ni en el repositorio. <button data-clear-control>Retirar control de clientes</button></p><nav class="overview-tabs" aria-label="Vistas del panel">${tabs.map(([id,label])=>`<button data-tab="${id}" aria-current="${state.tab===id?'page':'false'}">${label}</button>`).join('')}</nav><section class="overview-content">${content}</section><p id="overviewStatus" role="status" class="overview-status"></p>`;
         root.querySelector('.overview-sources').insertAdjacentHTML('beforeend',`<div><span>Saldos</span><strong>${state.balanceFile?`${state.balances.length} subcuentas · ${esc(state.balanceFile)}`:'Pendiente'}</strong><label><i class="fa-solid fa-file-excel" aria-hidden="true"></i> Importar Excel<input type="file" data-import-balances accept=".xlsx,.xls" hidden></label></div>`);
+        if(window.APP_CONFIDENTIAL&&state.tab==='categories'){
+            root.querySelector('.overview-subtabs').insertAdjacentHTML('afterend',`<div class="workspace-tools"><button type="button" data-save-category-source="${esc(state.categoryView)}">Guardar cambios</button><span data-category-save-status role="status">Actualiza esta sección en el Excel de categorización de origen. ${esc(state.sourceSaveStatus||'')}</span></div>`);
+            root.querySelectorAll('.overview-map-form button[type=submit]').forEach(button=>button.textContent='Aplicar ISIN');
+        }
         if(state.tab==='summary')root.querySelector('.overview-sources').insertAdjacentHTML('afterend',`<div class="overview-valuation-dates"><label>Fecha de posiciones <input type="date" data-valuation-date="positions" value="${inputDate(state.positionsDate)}"><small>${esc(state.positionsDateSource||'Pendiente')}</small></label><label>Fecha de saldos <input type="date" data-valuation-date="balances" value="${inputDate(state.balanceDate)}"><small>${esc(state.balanceDateSource||'Pendiente')}</small></label><span>Confirma ambas fechas contra los extractos: igualarlas manualmente acredita solo la fecha declarada, no que las valoraciones sean idénticas.</span></div>`);
         const currencies=[...new Set(state.balances.filter(row=>row.currency!=='EUR').map(row=>row.currency))];
         if(state.balances.length)root.querySelector('.overview-sources').insertAdjacentHTML('afterend',`<div class="overview-fx"><span>Valoración: posiciones ${date(state.positionsDate)} · saldos ${date(state.balanceDate)}</span>${currencies.map(currency=>`<label>1 EUR = <input type="number" step="any" min="0.000001" data-fx="${esc(currency)}" value="${Number.isFinite(state.fxRates[currency])?state.fxRates[currency]:''}" placeholder="Pendiente"> ${esc(currency)} <small>${esc(state.fxSource[currency]||'Manual')}</small></label>`).join('')}<span>${result.cashUnresolved.length?'Hay saldos sin convertir. Revisa los cambios.':'Todos los saldos en divisa convertidos.'}</span></div>`);
@@ -545,6 +556,8 @@ const rows=result.funds.filter(row=>(!state.search||OverviewCore.id(`${row.isin}
     }
     function init(){const root=document.getElementById('overviewPanel');if(!root)return;
         root.addEventListener('click',event=>{
+            const save=event.target.closest('[data-save-category-source]');if(save){(async()=>{try{const view=save.dataset.saveCategorySource,changes=[...root.querySelectorAll('.overview-map-form[data-dirty=true]')].map(form=>saveCategory(form,{commit:false}));for(const record of changes){state.categories.set(record.isin,record);markDirty('mapping');}state.sourceSaveStatus=await SharedData.saveCategoryView(view);render();}catch(error){state.sourceSaveStatus=error.name==='AbortError'?'Guardado cancelado; origen sin modificar.':error.message;const status=root.querySelector('[data-category-save-status]');if(status)status.textContent=state.sourceSaveStatus;}})();return;}
+
             if(event.target.closest('[data-clear-balance-links]')){state.balanceLinks={};render();return;}
             if(event.target.closest('[data-export-balance-links]')){exportBalanceLinks();return;}
             const levelSort=event.target.closest('[data-level-sort]');if(levelSort){const key=levelSort.dataset.levelSort;state.levelDescending=state.levelSort===key?!state.levelDescending:true;state.levelSort=key;render();return;}
@@ -558,26 +571,27 @@ const rows=result.funds.filter(row=>(!state.search||OverviewCore.id(`${row.isin}
             if(event.target.closest('[data-export-categories]')){try{exportCategories();}catch(error){root.querySelector('#overviewStatus').textContent=error.message;}}
             if(event.target.closest('[data-load-yahoo-assets]')){state.yahooSeries.clear();loadYahooSeries();}
             if(event.target.closest('[data-accept-suggestions]'))acceptSuggestions();
-            if(event.target.closest('[data-clear-control]')){state.clients=[];state.controlFile='';state.cashOverrides.clear();render();}
+            if(event.target.closest('[data-clear-control]')){if(window.APP_CONFIDENTIAL&&typeof SharedData!=='undefined')delete SharedData.state.loaded.control;state.clients=[];state.controlFile='';state.cashOverrides.clear();render();}
         });
         root.addEventListener('change',async event=>{
             if(event.target.matches('[data-import-balance-links]')){try{await importBalanceLinks(event.target.files?.[0]);}catch(error){root.querySelector('#overviewStatus').textContent=error.message;}return;}
 const control=event.target.closest('[data-import-control]'),categories=event.target.closest('[data-import-categories]'),balances=event.target.closest('[data-import-balances]'),cash=event.target.closest('[data-cash]'),rf=event.target.closest('[data-overview-rf]');
             if(event.target.closest('[data-plan-field],[data-plan-goal],[data-plan-client],[data-plan-file],[data-plan-master-file],[data-plan-source],[data-plan-yahoo]')&&await FinancialPlanning.handleChange(event,data(),render))return;
             if(event.target.matches('[data-valuation-date]')){const value=event.target.value,parsed=value?new Date(`${value}T12:00:00`):null;if(value&&(!Number.isFinite(+parsed)||inputDate(parsed)!==value)){root.querySelector('#overviewStatus').textContent='Fecha no válida.';return;}if(event.target.dataset.valuationDate==='positions'){state.positionsDate=parsed;state.positionsDateSource=value?'Introducida por el gestor':'Pendiente';}else{state.balanceDate=parsed;state.balanceDateSource=value?'Introducida por el gestor':'Pendiente';}render();return;}
-            if(event.target.matches('[data-yahoo-isin]')){const isin=normalizeIsin(event.target.dataset.yahooIsin),ticker=event.target.value.trim().toUpperCase();if(ticker&&!/^[A-Z0-9^=._-]+$/.test(ticker)){root.querySelector('#overviewStatus').textContent='Ticker Yahoo no válido.';return;}if(ticker)state.yahooTickers.set(isin,ticker);else state.yahooTickers.delete(isin);state.categoryDirty=true;render();loadYahooSeries();return;}
+            if(event.target.matches('[data-yahoo-isin]')){const isin=normalizeIsin(event.target.dataset.yahooIsin),ticker=event.target.value.trim().toUpperCase();if(ticker&&!/^[A-Z0-9^=._-]+$/.test(ticker)){root.querySelector('#overviewStatus').textContent='Ticker Yahoo no válido.';return;}if(ticker)state.yahooTickers.set(isin,ticker);else state.yahooTickers.delete(isin);markDirty();render();loadYahooSeries();return;}
             if(event.target.matches('[data-include-cash]')){state.includeCash=event.target.checked;render();return;}
             if(event.target.matches('[data-balance-link]')){const target=event.target.dataset.balanceLink,source=event.target.value;if(source)state.balanceLinks[source]=target;render();return;}
             if(event.target.matches('[data-balance-source]')){const source=event.target.dataset.balanceSource,target=event.target.value;if(target)state.balanceLinks[source]=target;else delete state.balanceLinks[source];render();return;}
             if(event.target.matches('[data-fx]')){const currency=event.target.dataset.fx,value=Number(event.target.value.replace(',','.'));if(!(value>0)){root.querySelector('#overviewStatus').textContent='Introduce un cambio positivo: unidades de divisa por 1 EUR.';return;}state.fxRates[currency]=value;state.fxSource[currency]='Manual';render();return;}
-            if(event.target.matches('[data-band]')){const profile=event.target.dataset.band,index=+event.target.dataset.bandIndex,value=Number(event.target.value.replace(',','.')),next=[...state.bands[profile]];next[index]=value;if(!Number.isFinite(value)||next[0]<0||next[1]>100||next[0]>=next[1]){root.querySelector('#overviewStatus').textContent='La banda debe cumplir 0 ≤ mínimo < máximo ≤ 100.';event.target.value=state.bands[profile][index];return;}state.bands[profile]=next;state.categoryDirty=true;render();return;}
-            if(event.target.matches('[data-house]')){const isin=event.target.dataset.house,item=state.houseFunds.get(isin)||{};state.houseFunds.set(isin,{...item,house:event.target.value==='yes'?true:event.target.value==='no'?false:null});state.categoryDirty=true;render();return;}
-            if(event.target.matches('[data-house-ter]')){const isin=event.target.dataset.houseTer,raw=event.target.value.trim(),value=raw===''?NaN:Number(raw.replace(',','.'));if(raw!==''&&(!Number.isFinite(value)||value<0)){root.querySelector('#overviewStatus').textContent='El TER debe ser un porcentaje no negativo.';return;}const item=state.houseFunds.get(isin)||{};state.houseFunds.set(isin,{...item,ter:value});state.categoryDirty=true;render();return;}
+            if(event.target.matches('[data-band]')){const profile=event.target.dataset.band,index=+event.target.dataset.bandIndex,value=Number(event.target.value.replace(',','.')),next=[...state.bands[profile]];next[index]=value;if(!Number.isFinite(value)||next[0]<0||next[1]>100||next[0]>=next[1]){root.querySelector('#overviewStatus').textContent='La banda debe cumplir 0 ≤ mínimo < máximo ≤ 100.';event.target.value=state.bands[profile][index];return;}state.bands[profile]=next;markDirty();render();return;}
+            if(event.target.matches('[data-house]')){const isin=event.target.dataset.house,item=state.houseFunds.get(isin)||{};state.houseFunds.set(isin,{...item,house:event.target.value==='yes'?true:event.target.value==='no'?false:null});markDirty();render();return;}
+            if(event.target.matches('[data-house-ter]')){const isin=event.target.dataset.houseTer,raw=event.target.value.trim(),value=raw===''?NaN:Number(raw.replace(',','.'));if(raw!==''&&(!Number.isFinite(value)||value<0)){root.querySelector('#overviewStatus').textContent='El TER debe ser un porcentaje no negativo.';return;}const item=state.houseFunds.get(isin)||{};state.houseFunds.set(isin,{...item,ter:value});markDirty();render();return;}
             if(cash){const raw=cash.value.trim(),value=Number(raw.replace(',','.'));if(!raw)state.cashOverrides.delete(cash.dataset.cash);else if(Number.isFinite(value)&&value>=0)state.cashOverrides.set(cash.dataset.cash,value);else {root.querySelector('#overviewStatus').textContent='Introduce un efectivo no negativo.';return;}render();return;}
-            if(rf){try{const value=rf.value.trim()===''?null:Number(rf.value.replace(',','.'));GdcModel.setRfMetric(rf.dataset.overviewRf,rf.dataset.rfField,value);state.categoryDirty=true;render();}catch(error){root.querySelector('#overviewStatus').textContent=error.message;}return;}
+            if(rf){try{const value=rf.value.trim()===''?null:Number(rf.value.replace(',','.'));GdcModel.setRfMetric(rf.dataset.overviewRf,rf.dataset.rfField,value);markDirty();render();}catch(error){root.querySelector('#overviewStatus').textContent=error.message;}return;}
             for(const [selector,key] of [['[data-fund-type]','fundType'],['[data-fund-product]','fundProduct'],['[data-fund-category]','fundCategory'],['[data-fund-sort]','fundSort'],['[data-validity-type]','validityType'],['[data-validity-status]','validityStatus']])if(event.target.matches(selector)){state[key]=event.target.value;render();return;}
             if(!control&&!categories&&!balances)return;try{if(control)await importControl(control.files?.[0]);else if(categories)await importCategories(categories.files?.[0]);else await importBalances(balances.files?.[0]);}catch(error){root.querySelector('#overviewStatus').textContent=error.message;}});
         root.addEventListener('input',event=>{
+            const form=event.target.closest('.overview-map-form');if(form)form.dataset.dirty='true';
             if(!event.target.matches('[data-client-search]'))return;
             const query=OverviewCore.id(event.target.value);let count=0;
             for(const button of root.querySelectorAll('[data-search-text]')){button.hidden=!button.dataset.searchText.includes(query);if(!button.hidden)count++;}
@@ -587,6 +601,6 @@ const control=event.target.closest('[data-import-control]'),categories=event.tar
         root.addEventListener('change',event=>{if(!event.target.matches('[data-search]'))return;state.search=event.target.value.trim();render();});
         render();
     }
-    return {init,capturePositions,importControl,importCategories,importBalances,loadCategoriesWorkbook,exportCategories,exportBalanceLinks,importBalanceLinks,render,state};
+    return {init,capturePositions,importControl,importCategories,importBalances,loadCategoriesWorkbook,exportCategories,exportBalanceLinks,importBalanceLinks,render,categorySaved,rfChanged:()=>markDirty('rf'),state};
 })();
 OverviewPanel.init();

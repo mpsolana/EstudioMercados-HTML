@@ -55,6 +55,8 @@
     <script defer src="assets/financial-planning.js"></script>
     <script defer src="assets/overview-panel.js"></script>
     <script defer src="assets/shared-data-core.js"></script>
+    <script defer src="assets/vendor/local/fflate.min.js"></script>
+    <script defer src="assets/workbook-source-patch.js"></script>
     <script defer src="assets/shared-data.js"></script>
     <link rel="stylesheet" href="assets/shared-data.css">
     <script defer src="assets/downside-optimizer-core.js"></script>
@@ -2145,6 +2147,8 @@
             }
 
             async function readWorkbook(file) {
+                const cached=window.SharedWorkbookCache?.get(file);if(cached)return cached;
+                await PortfolioLoading.phase(8,`Leyendo el archivo ${file.name}…`);
                 if(file.size>1000000&&window.Worker){
                     const src=[...document.scripts].find(script=>/xlsx.*\.js/.test(script.src))?.src;
                     if(src){
@@ -4023,7 +4027,9 @@
                     const prev = isinIndex.get(r.isin);
                     if (!prev || (Number.isFinite(r.score) && r.score > (prev.score || -Infinity))) isinIndex.set(r.isin, r);
                 });
+                await PortfolioLoading.phase(55,`Calculando cuartiles e índices para ${records.length.toLocaleString('es-ES')} fondos…`);
                 fundUniverseState = { records, isinIndex, quartiles: buildFundQuartiles(records), fileName: file.name };
+                await PortfolioLoading.phase(75,'Actualizando filtros, cruces de ISIN y vistas del universo…');
                 renderScoringDataStatus();
                 fundScreenerState.initialized = false;
                 rebuildAggregateFastIndex();
@@ -4126,6 +4132,7 @@
                     if (pricesSheet) {
                         if (!portfolioCalculationSettings().pricesInBase) {if(historyStatus)historyStatus.textContent='Históricos pendientes: confirma la moneda base';throw new Error('Confirma en la casilla Maestro que los históricos propios están expresados en la moneda base y vuelve a cargarlo.');}
                         const entries=fundPortfolioRows.map(row=>({ticker:row.isin,weight:row.weight/100,name:row.name||fundUniverseState?.isinIndex?.get(row.isin)?.name||row.isin,assetClass:row.assetClass||fundUniverseState?.isinIndex?.get(row.isin)?.category||''}));
+                        await PortfolioLoading.phase(35,`Alineando los históricos del Maestro: ${entries.length} fondos…`);
                         const seriesMap=priceSheetToSeriesMap(workbook,pricesSheet,entries);
                         const missing=entries.filter(entry=>(seriesMap[entry.ticker]||[]).length<2).map(entry=>entry.ticker);
                         if(missing.length){if(historyStatus)historyStatus.textContent=`Históricos incompletos: ${missing.join(', ')}`;throw new Error(`Faltan históricos en ${pricesSheet} para ${missing.join(', ')}. El scoring sí se ha cargado.`);}

@@ -463,5 +463,15 @@
     "file": "licenses/html-to-pdfmake.txt",
     "url": "https://cdn.jsdelivr.net/npm/html-to-pdfmake@2.5.33/LICENSE",
     "sha256": "a41559fa6478e2430dc4dafd1df79c83d07e01250db39df82055f2622ad1afa0"
+  },
+  {
+    "file": "fflate.min.js",
+    "url": "https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js",
+    "sha256": "c3b34f2e9f5e74d4d7d64e01cac7a0c01954c6c406414d42185c7b53d6875ddf"
+  },
+  {
+    "file": "licenses/fflate.txt",
+    "url": "https://cdn.jsdelivr.net/npm/fflate@0.8.2/LICENSE",
+    "sha256": "805f6cb28bb8b6d3a0badd83c93bccd9671fa01a3b4b92b7042b0743325ac243"
   }
 ]

@@ -19,7 +19,7 @@ const {chromium}=require('playwright');
    ]);
   });
   // Refresh re-renders candidates without replacing active financial data.
-  await page.getByRole('button',{name:'Revisar cambios'}).click();
+  await page.getByRole('button',{name:'Actualizar'}).click();
   await page.getByRole('button',{name:'Cargar selección'}).click();
   await page.waitForFunction(()=>SharedData.state.notice.startsWith('Carga completada'));
   assert.equal(await page.evaluate(()=>OverviewPanel.state.clients.length),1);

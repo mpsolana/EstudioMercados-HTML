@@ -16,9 +16,25 @@ Se reconocen las hojas y las columnas, aunque cambie el nombre del archivo. Los 
 
 ## Actualización y navegadores
 
-Pulsa **Revisar cambios** cuando OneDrive haya terminado de sincronizar. Revisa la selección y pulsa **Cargar selección** para aplicar la nueva copia. No hay actualizaciones de datos en segundo plano ni escritura sobre los Excel originales.
+Pulsa **Actualizar** cuando OneDrive haya terminado de sincronizar. Revisa la selección y pulsa **Cargar selección** para aplicar la nueva copia. Solo se procesan las fuentes cuyo contenido ha cambiado. Los archivos idénticos se omiten, y la lectura completa de cada libro se reutiliza en su importador para evitar descomprimirlo dos veces.
+
+**Cargar solo Control DNI** incorpora exclusivamente el fichero de clientes: no vuelve a calcular universo, Maestro, posiciones o carteras modelo. El diálogo muestra la operación y el archivo en curso, las últimas operaciones y el tiempo transcurrido. Cada fuente tiene su tramo del progreso total; el porcentaje interno de un importador no se confunde con el progreso del lote.
 
 Cuando el navegador permite vincular una carpeta, se solicita permiso de **lectura**. Si esa función está deshabilitada, utiliza la selección manual de carpeta o **Elegir archivos**; tendrás que volver a seleccionarlos para actualizar. No cambies las protecciones de Brave ni las políticas corporativas para activar esta función. Los permisos, selecciones y archivos cargados se mantienen en memoria durante esta sesión.
+
+## Guardar en el origen
+
+En Categorización, cada sección (clasificación por ISIN, YTM/duración, límites RV, fondos de la casa y tickers Yahoo) tiene un botón **Guardar cambios**. Escribe esa sección en el Excel de categorización que se cargó. El botón **Aplicar ISIN** conserva la edición en pantalla; **Guardar cambios** también recoge los formularios de ISIN editados que aún no hayas aplicado.
+
+Al guardar se mantienen las unidades originales de las exposiciones EUR/USD/Otros, tanto en fracciones como en puntos porcentuales o celdas con formato %. Cambiar solo la clasificación conserva los datos parciales preexistentes y sus fórmulas. Si editas las exposiciones, completa las tres y haz que sumen 1 o 100; también puedes dejarlas vacías para indicar datos desconocidos.
+
+En GDC/GICI, **Descargar copia Excel mensual** mantiene la descarga existente. **Actualizar archivo de origen** sobrescribe el comité cargado del modo seleccionado, conservando las hojas históricas de precios y las hojas ajenas al comité. Los YTM y duraciones compartidos se guardan en la base de categorización con **Guardar cambios RF en BBDD**; los comités incluyen una copia de esos parámetros. Una actualización incremental del comité conserva los parámetros activos de esa base compartida.
+
+El guardado directo requiere Chrome o Edge con acceso de escritura habilitado. Al pulsar Guardar, el navegador puede pedir permiso de escritura. Si se importó mediante selección manual, elige el Excel original en el selector: se comprueba que coincida con la copia cargada. No se convierte ni sobrescribe un `.xls` ni un libro firmado digitalmente.
+
+Se verifica el contenido antes de preparar los cambios y de nuevo justo antes de escribir. Si se detectan cambios en el origen, se detiene el guardado: actualiza y concilia los datos. El Excel preparado se vuelve a leer para verificar las celdas cambiadas antes de escribirlo. Se conservan el paquete XLSX, los estilos, las columnas adicionales y las hojas no editadas; las fórmulas ajenas a las celdas editadas se mantienen y Excel recalcula sus cachés al abrir. Si no hay cambios de datos, no se reescribe el archivo.
+
+**Guardado local completado** significa que la copia de OneDrive de este equipo ya está actualizada. OneDrive se encarga después de sincronizarla con SharePoint. Comprueba su estado antes de que otro compañero actualice: la comprobación de versiones locales no constituye un bloqueo distribuido ni puede detectar una modificación que OneDrive todavía no haya descargado. No hay nuevas credenciales, conectores, servidores o envíos desde la aplicación.
 
 El identificador de la última carga y los hashes de cada archivo permiten comparar copias entre compañeros. No garantizan que OneDrive haya terminado ni que varios archivos representen la misma fecha financiera. Cada fuente conserva su fecha y sus controles de conciliación. El análisis no sustituye un cambio de divisa desconocido por 1:1.
 
@@ -28,7 +44,7 @@ Se validan los formatos antes de iniciar la carga. Si falla un importador, se mu
 
 La edición local incluye las bibliotecas en el paquete y bloquea las conexiones de red desde la aplicación mediante CSP y guardas adicionales. Las consultas de mercado, Yahoo, FIGI y actualizaciones web no están disponibles: usa precios importados y tipos de cambio manuales. Los exportadores siguen trabajando localmente. Esto no controla el propio navegador, sus extensiones, el equipo, OneDrive ni las políticas de la empresa.
 
-La aplicación no guarda las nuevas fuentes en localStorage o en una base de datos del navegador. Las parametrizaciones editadas siguen en memoria y se conservan mediante las exportaciones ya existentes. Esta entrega no publica cambios ni resuelve ediciones simultáneas de compañeros. La publicación de parametrizaciones, propuestas y versiones oficiales es una fase posterior.
+La aplicación no guarda las nuevas fuentes en localStorage o en una base de datos del navegador. Las ediciones siguen en memoria hasta pulsar Guardar o descargar una copia; el guardado explícito modifica el archivo de origen autorizado. No hay edición simultánea transaccional, publicación de propuestas o un servicio central de versiones oficiales.
 
 ## Desarrollo y distribución
 
@@ -36,4 +52,4 @@ Ejecuta `node scripts/package-local.cjs`. Genera `local-release` con una lista e
 
 Las dependencias tienen versiones fijadas, licencias y hashes SHA-256 en `assets/vendor/local/manifest.json`. La construcción comprueba esos hashes. `scripts/vendor-local.cjs` solo se ejecuta para actualizar dependencias públicas, nunca durante el uso ni con documentos de clientes.
 
-Pruebas: `node scripts/check-syntax.cjs`, `node --test --test-concurrency=1 tests/*.test.cjs` y `node tests/shared-data-browser.cjs` (requiere Playwright; `CHROME_PATH` permite elegir Chrome o Edge). Brave usa la misma alternativa manual comprobada, pero no se ha ejecutado Brave en este equipo porque no está instalado.
+Pruebas: `node scripts/check-syntax.cjs`, `node --test --test-concurrency=1 tests/*.test.cjs`, `node tests/shared-data-browser.cjs` y `node tests/shared-source-write-browser.cjs` (requieren Playwright; `CHROME_PATH` permite elegir Chrome o Edge). El último comprueba las escrituras sobre ficheros de prueba en memoria y nunca sobre los Excel corporativos. Brave usa la alternativa manual de lectura; si no ofrece escritura de archivos, conserva la descarga de copias.

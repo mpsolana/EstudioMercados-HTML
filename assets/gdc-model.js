@@ -94,11 +94,12 @@ const GdcModel=(()=>{
     function setRfMetric(key,field,value){
         if(!/^[BF]:[A-Z0-9]+$/.test(key)||!['duration','ytm'].includes(field)||value!==null&&(!Number.isFinite(value)||field==='duration'&&value<0))throw new Error('Duración o YTM no válida.');
         state.rfMetrics[key]={...state.rfMetrics[key],[field]:value};invalidateReport();renderRf();
+        if(window.APP_CONFIDENTIAL&&typeof OverviewPanel!=='undefined')OverviewPanel.rfChanged();
     }
-    function mergeRfMetrics(entries){
+    function mergeRfMetrics(entries,{replace=false}={}){
         for(const [key,item] of entries){
             if(!/^[BF]:[A-Z0-9]+$/.test(key))continue;
-            state.rfMetrics[key]={...state.rfMetrics[key],...(Number.isFinite(item.duration)&&item.duration>=0?{duration:item.duration}:{}),...(Number.isFinite(item.ytm)?{ytm:item.ytm}:{})};
+            state.rfMetrics[key]={...(replace?{duration:null,ytm:null}:state.rfMetrics[key]),...(Number.isFinite(item.duration)&&item.duration>=0?{duration:item.duration}:{}),...(Number.isFinite(item.ytm)?{ytm:item.ytm}:{})};
         }
         invalidateReport();renderRf();
     }
@@ -432,7 +433,7 @@ const GdcModel=(()=>{
         }
         renderBenchmarkDrawdowns();renderBenchmarkRolling();
     }
-    function exportExcel(){
+    function exportExcel({returnWorkbook=false,includeHistory=true}={}){
         if(!state.models.length||!window.XLSX)return;
         const book=XLSX.utils.book_new(),date=state.committeeDate;
         const add=(name,grid)=>XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet(grid),name);
@@ -479,11 +480,17 @@ const GdcModel=(()=>{
             const maps=tickers.map(ticker=>new Map((source[ticker]?.data||source[ticker]||[]).map(point=>[new Date(point.date).toISOString().slice(0,10),point.price])));
             add(name,[['date',...tickers],...dates.map(day=>[day,...maps.map(map=>map.get(day)??null)])]);
         };
-        addHistory('bench',state.benchmarks);addHistory('prices',state.prices);
+        if(includeHistory){addHistory('bench',state.benchmarks);addHistory('prices',state.prices);}
+        if(returnWorkbook)return book;
         XLSX.writeFile(book,`${modePrefix()}_comite_${date}.xlsx`);
     }
+    function committeeRows(workbook,name){
+        const sheet=workbook.Sheets[name];if(!sheet)return [];
+        const grid=XLSX.utils.sheet_to_json(sheet,{header:1,defval:null,raw:true,range:0}),header=grid[0]||[];
+        return grid.slice(1).map((row,index)=>Object.fromEntries(header.flatMap((label,column)=>{let value=row[column];if(typeof value==='number'&&String(label).includes('%')&&/(^|[^\\])%/.test(String(sheet[XLSX.utils.encode_cell({r:index+1,c:column})]?.z||'').replace(/"[^"]*"/g,'')))value*=100;const name=String(label||'').trim().toLowerCase();return [[name,value],[name.normalize('NFD').replace(/[\u0300-\u036f]/g,''),value]];})));
+    }
     function loadPriorWorkbook(workbook){
-        const typeSheet=findSheet(workbook,['Tipo Modelo']),tag=typeSheet?String(firstValue(sheetRows(workbook,typeSheet)[0]||{},['Tipo'])||'').toUpperCase():'';
+        const typeSheet=findSheet(workbook,['Tipo Modelo']),tag=typeSheet?String(firstValue(committeeRows(workbook,typeSheet)[0]||{},['Tipo'])||'').toUpperCase():'';
         const fileMode=tag==='GICI'||!tag&&Boolean(findSheet(workbook,['GICI Estado']))?'GICI':'GDC';
         if(fileMode!==state.mode){if(fileMode==='GDC'&&state.mode==='GICI')switchMode('GDC');else throw new Error(`Este Excel es de ${fileMode}; selecciona Cartera modelo ${fileMode} antes de importarlo.`);}
         sharedCurrent.clear();sharedProposal.clear();
@@ -501,7 +508,7 @@ const GdcModel=(()=>{
         }
         else if(!state.models.length)throw new Error(`El Excel ${modePrefix()} necesita la hoja Carteras Modelo.`);
         const viewSheet=findSheet(workbook,['GDC Views']);
-        const importedViews=(viewSheet?sheetRows(workbook,viewSheet):[]).map(item=>{
+        const importedViews=(viewSheet?committeeRows(workbook,viewSheet):[]).map(item=>{
             const rawDate=firstValue(item,['Fecha']);
             return {date:rawDate instanceof Date?rawDate.toISOString().slice(0,10):String(rawDate||'').slice(0,10),category:String(firstValue(item,['Categoria GDC'])||''),view:String(firstValue(item,['Vista'])||''),comment:String(firstValue(item,['Comentario'])||'')};
         });
@@ -510,13 +517,13 @@ const GdcModel=(()=>{
         state.views=Object.fromEntries(Object.entries(prior.views).map(([key,value])=>[key,{...value}]));
         state.expected={};state.riskFreePct=0;state.rfMetrics={};
         const expectedSheet=findSheet(workbook,['GDC Expected']);
-        for(const item of expectedSheet?sheetRows(workbook,expectedSheet):[]){
+        for(const item of expectedSheet?committeeRows(workbook,expectedSheet):[]){
             const kind=String(firstValue(item,['Tipo'])||'').toUpperCase(),ticker=String(firstValue(item,['Ticker'])||'').toUpperCase();
             if(kind==='PARAMETRO'){const rate=parseNumber(firstValue(item,['Tasa libre riesgo (%)']));if(Number.isFinite(rate))state.riskFreePct=rate;}
             if(kind==='INDICE'&&ticker){const ret=parseNumber(firstValue(item,['Retorno esperado (%)'])),risk=parseNumber(firstValue(item,['Riesgo esperado (%)']));state.expected[ticker]={returnPct:Number.isFinite(ret)?ret:null,riskPct:Number.isFinite(risk)&&risk>=0?risk:null};}
         }
         const rfSheet=findSheet(workbook,['GDC RF']);
-        for(const item of rfSheet?sheetRows(workbook,rfSheet):[]){
+        for(const item of rfSheet?committeeRows(workbook,rfSheet):[]){
             const kind=String(firstValue(item,['Tipo'])||'').toUpperCase(),id=String(firstValue(item,['Identificador'])||'').toUpperCase();
             if(!id||!['INDICE','FONDO'].includes(kind))continue;
             const duration=parseNumber(firstValue(item,['Duracion modificada (anos)'])),ytm=parseNumber(firstValue(item,['YTM (%)']));
@@ -526,10 +533,10 @@ const GdcModel=(()=>{
         if(!sheet&&!allocationSheet){invalidateReport();render();return {positions:0,weights:0,baseOnly:true};}
         const namesSheet=findSheet(workbook,[`${modePrefix()} Nombres`]);
         state.scoreClassByIsin={};const scoreSheet=findSheet(workbook,[`${modePrefix()} Score`]);
-        for(const item of scoreSheet?sheetRows(workbook,scoreSheet):[]){const isin=normalizeIsin(firstValue(item,['ISIN contratado'])),chosen=normalizeIsin(firstValue(item,['Clase utilizada para score'])),manual=String(firstValue(item,['Selección manual'])||'').toLowerCase();if(isin&&chosen&&['sí','si','yes'].includes(manual))state.scoreClassByIsin[isin]=chosen;}
-        for(const item of namesSheet?sheetRows(workbook,namesSheet):[]){const isin=normalizeIsin(firstValue(item,['ISIN'])),name=String(firstValue(item,['Nombre fondo'])||'').trim();if(isin&&name)state.fundNames[isin]=name;}
+        for(const item of scoreSheet?committeeRows(workbook,scoreSheet):[]){const isin=normalizeIsin(firstValue(item,['ISIN contratado'])),chosen=normalizeIsin(firstValue(item,['Clase utilizada para score'])),manual=String(firstValue(item,['Selección manual'])||'').toLowerCase();if(isin&&chosen&&['sí','si','yes'].includes(manual))state.scoreClassByIsin[isin]=chosen;}
+        for(const item of namesSheet?committeeRows(workbook,namesSheet):[]){const isin=normalizeIsin(firstValue(item,['ISIN'])),name=String(firstValue(item,['Nombre fondo'])||'').trim();if(isin&&name)state.fundNames[isin]=name;}
         const groups=new Map();
-        for(const item of sheet?sheetRows(workbook,sheet):[]){
+        for(const item of sheet?committeeRows(workbook,sheet):[]){
             const name=String(firstValue(item,['Modelo'])||''),category=String(firstValue(item,['Categoria GDC'])||''),isin=normalizeIsin(firstValue(item,['ISIN']));
             const share=parseNumber(firstValue(item,['Peso dentro categoria (%)']));
             if(!name||!category||!isin||!Number.isFinite(share)||share<0)continue;
@@ -539,7 +546,7 @@ const GdcModel=(()=>{
             groups.get(key).push({isin,share});
         }
         let count=0,weights=0;
-        for(const item of allocationSheet?sheetRows(workbook,allocationSheet):[]){
+        for(const item of allocationSheet?committeeRows(workbook,allocationSheet):[]){
             const name=String(firstValue(item,['Modelo'])||''),category=String(firstValue(item,['Categoria GDC'])||'');
             const portfolio=state.models.find(candidate=>core.key(candidate.name)===core.key(name)),row=portfolio?.rows.find(candidate=>core.key(candidate.generic)===core.key(category));
             if(!row)continue;
@@ -562,7 +569,7 @@ const GdcModel=(()=>{
     }
     async function importPriorFile(){
         const file=document.getElementById('gdcPriorFile')?.files?.[0];if(!file)return;
-        try{const result=loadPriorWorkbook(await readWorkbook(file));state.source=file.name;render();renderScoringDataStatus();PortfolioWorkspace.scope='model';portfolioWorkflowRefresh();panel.querySelector('#gdcStatus').textContent=result.baseOnly?'Benchmark GDC cargado. Añade las posiciones y pesos de cartera para preparar el primer comité.':`${result.positions} posiciones anteriores y ${result.weights} pesos de categoria cargados. Revisa la banda RV y genera la nueva propuesta.`;document.getElementById('scoringDataStatus-gdc').textContent=file.name;}
+        try{const result=loadPriorWorkbook(await readWorkbook(file));state.source=file.name;if(window.APP_CONFIDENTIAL)await SharedData.register(state.mode.toLowerCase(),file);render();renderScoringDataStatus();PortfolioWorkspace.scope='model';portfolioWorkflowRefresh();panel.querySelector('#gdcStatus').textContent=result.baseOnly?'Benchmark GDC cargado. Añade las posiciones y pesos de cartera para preparar el primer comité.':`${result.positions} posiciones anteriores y ${result.weights} pesos de categoria cargados. Revisa la banda RV y genera la nueva propuesta.`;document.getElementById('scoringDataStatus-gdc').textContent=file.name;}
         catch(error){panel.querySelector('#gdcStatus').textContent=error.message;document.getElementById('scoringDataStatus-gdc').textContent=`Error: ${error.message}`;}
         finally{const input=document.getElementById('gdcPriorFile');if(input)input.value='';}
     }
@@ -793,7 +800,7 @@ const GdcModel=(()=>{
         panel.querySelector('#gdcHistoryPdf').addEventListener('click',async()=>{try{await ReportDesign.downloadPdf(await historicalReport(),`${modePrefix()}_comparativa_${model().name.replace(/[^a-z0-9_-]/gi,'_')}.pdf`);}catch(error){panel.querySelector('#gdcHistoryStatus').textContent=error.message;}});
         panel.querySelector('#gdcHistoryExcel').addEventListener('click',()=>{try{exportHistoryExcel();}catch(error){panel.querySelector('#gdcHistoryStatus').textContent=error.message;}});
         panel.querySelector('#gdcPriorFile').addEventListener('change',importPriorFile);
-        document.getElementById('giciPriorFile').addEventListener('change',async event=>{const file=event.target.files?.[0];if(!file)return;try{const workbook=await readWorkbook(file),typeSheet=findSheet(workbook,['Tipo Modelo']),tag=typeSheet?String(XLSX.utils.sheet_to_json(workbook.Sheets[typeSheet])[0]?.Tipo||'').toUpperCase():'';if(tag!=='GICI'&&!findSheet(workbook,['GICI Estado']))throw new Error('El archivo no corresponde a un comité GICI.');switchMode('GICI');loadPriorWorkbook(workbook);state.source=file.name;render();document.getElementById('scoringDataStatus-gici').textContent=file.name;panel.querySelector('#gdcStatus').textContent=`Comité GICI importado: ${file.name}`;}catch(error){document.getElementById('scoringDataStatus-gici').textContent=`Error: ${error.message}`;panel.querySelector('#gdcStatus').textContent=error.message;}finally{event.target.value='';}});
+        document.getElementById('giciPriorFile').addEventListener('change',async event=>{const file=event.target.files?.[0];if(!file)return;try{const workbook=await readWorkbook(file),typeSheet=findSheet(workbook,['Tipo Modelo']),tag=typeSheet?String(XLSX.utils.sheet_to_json(workbook.Sheets[typeSheet])[0]?.Tipo||'').toUpperCase():'';if(tag!=='GICI'&&!findSheet(workbook,['GICI Estado']))throw new Error('El archivo no corresponde a un comité GICI.');switchMode('GICI');loadPriorWorkbook(workbook);state.source=file.name;if(window.APP_CONFIDENTIAL)await SharedData.register('gici',file);render();document.getElementById('scoringDataStatus-gici').textContent=file.name;panel.querySelector('#gdcStatus').textContent=`Comité GICI importado: ${file.name}`;}catch(error){document.getElementById('scoringDataStatus-gici').textContent=`Error: ${error.message}`;panel.querySelector('#gdcStatus').textContent=error.message;}finally{event.target.value='';}});
         panel.querySelectorAll('[data-gdc-mode]').forEach(button=>button.addEventListener('click',()=>switchMode(button.dataset.gdcMode)));
         panel.querySelector('#gdcCommitteeDate').addEventListener('change',event=>{state.committeeDate=event.target.value;invalidateReport();});
         panel.querySelector('#gdcModels').addEventListener('change',event=>{state.selected=Number(event.target.value);invalidateReport();render();});
@@ -811,6 +818,13 @@ const GdcModel=(()=>{
         panel.querySelector('#gdcBandNumber').addEventListener('change',()=>{if(panel.querySelector('#gdcBandNumber').value!=='')applyBand();});
         panel.querySelector('#gdcBenchmarkRollingYears').addEventListener('change',event=>{rollingYears=Number(event.target.value);renderedRolling='';renderBenchmarkRolling();});
         panel.querySelector('#gdcExport').addEventListener('click',()=>{try{exportExcel();}catch(error){panel.querySelector('#gdcStatus').textContent=error.message;}});
+        if(window.APP_CONFIDENTIAL){
+            panel.querySelector('#gdcExport').textContent='Descargar copia Excel mensual';
+            panel.querySelector('#gdcRf').insertAdjacentHTML('beforebegin','<div class="workspace-tools"><button type="button" id="gdcSaveRfSource">Guardar cambios RF en BBDD</button><small>Guarda YTM y duración en la base compartida del Excel de categorización. La actualización del comité guarda su propia copia de estos parámetros.</small></div>');
+            panel.querySelector('#gdcSaveRfSource').addEventListener('click',async()=>{try{panel.querySelector('#gdcStatus').textContent=await SharedData.saveCategoryView('rf');}catch(error){panel.querySelector('#gdcStatus').textContent=error.name==='AbortError'?'Guardado cancelado; origen sin modificar.':error.message;}});
+            panel.querySelector('#gdcExport').insertAdjacentHTML('afterend','<button type="button" id="gdcUpdateSource">Actualizar archivo de origen</button>');
+            panel.querySelector('#gdcUpdateSource').addEventListener('click',async()=>{try{panel.querySelector('#gdcStatus').textContent=await SharedData.saveModel();}catch(error){panel.querySelector('#gdcStatus').textContent=error.name==='AbortError'?'Guardado cancelado; origen sin modificar.':error.message;}});
+        }
         panel.querySelector('#gdcReport').addEventListener('click',()=>report().catch(error=>panel.querySelector('#gdcStatus').textContent=error.message));
         panel.querySelector('#gdcPdf').addEventListener('click',async()=>{try{if(!state.reportHtml)await report();if(state.reportHtml)await ReportDesign.downloadPdf(state.reportHtml,`${modePrefix()}_${model().name.replace(/[^a-z0-9_-]/gi,'_')}.pdf`);}catch(error){panel.querySelector('#gdcStatus').textContent=error.message;}});
         panel.querySelector('#gdcCommitteeReport').addEventListener('click',()=>{try{committeeReport();}catch(error){panel.querySelector('#gdcStatus').textContent=error.message;}});

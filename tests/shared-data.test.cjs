@@ -4,6 +4,8 @@ const sheet=(name,...rows)=>({name,rows});
 test('recognizes content and accents, never a filename alone',()=>{
  assert.equal(core.classify([sheet('Categorización',['ISIN','Tipo Activo','TIPO ACTIVO +'])]),'categories');
  assert.equal(core.classify([sheet('CATEGORIZACION',['ISIN','TIPO ACTIVO','TIPO ACTIVO +'])]),'categories');
+ assert.equal(core.classify([sheet('CATEGORIZACION',['ISIN','TIPO ACTIVO'])]),null);
+ assert.notEqual(core.key('Tipo Activo'),core.key('Tipo Activo +'));
  assert.equal(core.classify([sheet('Posis',['ISIN','INSTRUMENT','ACCOUNT','DIV INSTITUTION COUNTER VALUE'])]),'positions');
  assert.equal(core.classify([sheet('Saldos',['TRANSACTIONAL ACCOUNT','BALANCE','CURRENCY'])]),'balances');
  assert.equal(core.classify([sheet('Ranking Completo',['ISIN','Name','Score'])]),'universe');

@@ -2,6 +2,8 @@
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const root=path.resolve(__dirname,'../assets/vendor/local');
 const sources={
+ 'fflate.min.js':'https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js',
+ 'licenses/fflate.txt':'https://cdn.jsdelivr.net/npm/fflate@0.8.2/LICENSE',
  'tailwind.js':'https://cdn.tailwindcss.com/3.4.17',
  'plotly.min.js':'https://cdn.jsdelivr.net/npm/plotly.js@2.27.0/dist/plotly.min.js',
  'solver.js':'https://cdn.jsdelivr.net/npm/javascript-lp-solver@0.4.24/prod/solver.js',

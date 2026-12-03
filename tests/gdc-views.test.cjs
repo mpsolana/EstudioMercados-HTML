@@ -9,7 +9,7 @@ const QualityCore=require('../assets/quality-core.js');
 
 function loadModel(){
     let exported,plot;
-    const xlsx={utils:{sheet_to_json:sheet=>sheet,book_new:()=>({sheets:{}}),aoa_to_sheet:grid=>grid,book_append_sheet:(book,sheet,name)=>{book.sheets[name]=sheet;}},writeFile:(book,name)=>{exported={book,name};}};
+    const xlsx={utils:{sheet_to_json:(sheet,options={})=>{if(options.header!==1||!sheet.length||Array.isArray(sheet[0]))return sheet;const headers=[...new Set(sheet.flatMap(row=>Object.keys(row)))];return [headers,...sheet.map(row=>headers.map(key=>row[key]))];},encode_cell:({r,c})=>{let col='';for(let n=c+1;n;n=Math.floor((n-1)/26))col=String.fromCharCode(65+(n-1)%26)+col;return col+(r+1);},book_new:()=>({sheets:{}}),aoa_to_sheet:grid=>grid,book_append_sheet:(book,sheet,name)=>{book.sheets[name]=sheet;}},writeFile:(book,name)=>{exported={book,name};}};
     const context={ModelPortfolioCore:Model,AnalysisCore,FinanceCore,QualityCore,fundUniverseState:{records:[],isinIndex:new Map()},loadedPortfolio:{benchCategories:{}},
         XLSX:xlsx,window:{XLSX:xlsx,Plotly:{},innerWidth:1200},FinancialVisuals:{newPlot:async(...args)=>{plot=args;}},
         findSheet:(book,names)=>book.SheetNames.find(name=>names.some(candidate=>candidate.toLowerCase()===name.toLowerCase()))||null,
