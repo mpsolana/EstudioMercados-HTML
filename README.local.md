@@ -26,9 +26,15 @@ Cuando el navegador permite vincular una carpeta, se solicita permiso de **lectu
 
 En Categorización, cada sección (clasificación por ISIN, YTM/duración, límites RV, fondos de la casa y tickers Yahoo) tiene un botón **Guardar cambios**. Escribe esa sección en el Excel de categorización que se cargó. El botón **Aplicar ISIN** conserva la edición en pantalla; **Guardar cambios** también recoge los formularios de ISIN editados que aún no hayas aplicado.
 
+La clasificación muestra el catálogo completo, con buscador por ISIN/nombre y **Añadir activo** para altas manuales. Las pantallas de Yahoo y TER identifican los activos presentes en Posiciones. Al guardar Yahoo, YTM/duración o TER se añaden los ISIN nuevos de Posiciones que falten en Categorización; se conservan los activos antiguos y las columnas adicionales. Guardar una sección no aplica borradores de clasificación de otros activos.
+
+En Parametrización, los selectores de efectivo tienen un buscador por nombre o número de cuenta. **Guardar cambios** conserva las correspondencias en la hoja **Correspondencias efectivo** del mismo Excel de categorización; incluye las coincidencias automáticas confirmadas y las asignaciones manuales, con identificadores de cuentas, sin nombres ni saldos. Se recuperan al cargar Categorización: ya no hace falta importar o exportar archivos JSON separados. Las cuentas ya enlazadas también se pueden reasignar.
+
 Al guardar se mantienen las unidades originales de las exposiciones EUR/USD/Otros, tanto en fracciones como en puntos porcentuales o celdas con formato %. Cambiar solo la clasificación conserva los datos parciales preexistentes y sus fórmulas. Si editas las exposiciones, completa las tres y haz que sumen 1 o 100; también puedes dejarlas vacías para indicar datos desconocidos.
 
 En GDC/GICI, **Descargar copia Excel mensual** mantiene la descarga existente. **Actualizar archivo de origen** sobrescribe el comité cargado del modo seleccionado, conservando las hojas históricas de precios y las hojas ajenas al comité. Los YTM y duraciones compartidos se guardan en la base de categorización con **Guardar cambios RF en BBDD**; los comités incluyen una copia de esos parámetros. Una actualización incremental del comité conserva los parámetros activos de esa base compartida.
+
+El ajuste de posición en banda se guarda como pesos de cartera en **Asignacion** y como porcentaje en **Resumen**. **Carteras Modelo** conserva los pesos del benchmark. Tras guardar puedes volver a cargar el comité y recuperar la asignación. Los indicadores de GDC/GICI reflejan también las cargas realizadas desde la carga unificada.
 
 El guardado directo requiere Chrome o Edge con acceso de escritura habilitado. Al pulsar Guardar, el navegador puede pedir permiso de escritura. Si se importó mediante selección manual, elige el Excel original en el selector: se comprueba que coincida con la copia cargada. No se convierte ni sobrescribe un `.xls` ni un libro firmado digitalmente.
 

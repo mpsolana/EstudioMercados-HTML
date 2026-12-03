@@ -256,7 +256,7 @@ const GdcModel=(()=>{
         core.setPortfolioWeight(rows,0,rows[0].portfolioWeight/total*100);invalidateReport();render();
     }
     function applyBand(){
-        try{const target=Number(panel.querySelector('#gdcBandTarget').value);core.setBandPosition(model(),target);invalidateReport();render();}
+        try{const target=Number(panel.querySelector('#gdcBandNumber').value);core.setBandPosition(model(),target);invalidateReport();render();}
         catch(error){panel.querySelector('#gdcStatus').textContent=error.message;}
     }
     function populateUniverse(select,query=''){
@@ -822,7 +822,7 @@ const GdcModel=(()=>{
             panel.querySelector('#gdcExport').textContent='Descargar copia Excel mensual';
             panel.querySelector('#gdcRf').insertAdjacentHTML('beforebegin','<div class="workspace-tools"><button type="button" id="gdcSaveRfSource">Guardar cambios RF en BBDD</button><small>Guarda YTM y duración en la base compartida del Excel de categorización. La actualización del comité guarda su propia copia de estos parámetros.</small></div>');
             panel.querySelector('#gdcSaveRfSource').addEventListener('click',async()=>{try{panel.querySelector('#gdcStatus').textContent=await SharedData.saveCategoryView('rf');}catch(error){panel.querySelector('#gdcStatus').textContent=error.name==='AbortError'?'Guardado cancelado; origen sin modificar.':error.message;}});
-            panel.querySelector('#gdcExport').insertAdjacentHTML('afterend','<button type="button" id="gdcUpdateSource">Actualizar archivo de origen</button>');
+            panel.querySelector('#gdcExport').insertAdjacentHTML('afterend','<button type="button" id="gdcUpdateSource">Actualizar archivo de origen</button><small>Guarda los pesos de cartera en «Asignacion» y la posición en banda en «Resumen». «Carteras Modelo» contiene el benchmark.</small>');
             panel.querySelector('#gdcUpdateSource').addEventListener('click',async()=>{try{panel.querySelector('#gdcStatus').textContent=await SharedData.saveModel();}catch(error){panel.querySelector('#gdcStatus').textContent=error.name==='AbortError'?'Guardado cancelado; origen sin modificar.':error.message;}});
         }
         panel.querySelector('#gdcReport').addEventListener('click',()=>report().catch(error=>panel.querySelector('#gdcStatus').textContent=error.message));

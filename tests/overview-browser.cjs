@@ -45,7 +45,7 @@ const assert=require('node:assert/strict');
             finally{XLSX.writeFile=original;}
             return {sheets:output.SheetNames,rows:XLSX.utils.sheet_to_json(output.Sheets['Categorización'])};
         });
-        assert.deepEqual(categoryExport.sheets,['Categorización','Yahoo tickers','Renta fija','Limites RV','Fondos Santalucia']);
+        assert.deepEqual(categoryExport.sheets,['Categorización','Yahoo tickers','Renta fija','Limites RV','Fondos Santalucia','Correspondencias efectivo']);
         assert.equal(categoryExport.rows.length,2);
         assert.equal(categoryExport.rows[0]['Tipo Activo'],'RENTA VARIABLE');
         assert.equal(categoryExport.rows[0]['TIPO ACTIVO +'],'RV Global');
@@ -234,16 +234,14 @@ const assert=require('node:assert/strict');
         assert.match(multi,/100,00 USD/);
         assert.match(multi,/80,00\s*€/);
         await page.locator('[data-tab=parameters]').click();
-        const mappingDownload=page.waitForEvent('download');
-        await page.locator('[data-export-balance-links]').click();
-        const downloaded=await mappingDownload;
-        const payload=JSON.parse(require('node:fs').readFileSync(await downloaded.path(),'utf8'));
-        assert.equal(payload.version,1);assert.equal(payload.links.B1,'P1');
+        assert.equal(await page.locator('[data-export-balance-links],[data-import-balance-links]').count(),0);
+        const payload=await page.evaluate(()=>{
+            const book=OverviewPanel.exportCategories({returnWorkbook:true}),rows=XLSX.utils.sheet_to_json(book.Sheets['Correspondencias efectivo']);
+            OverviewPanel.state.balanceLinks={};OverviewPanel.loadCategoriesWorkbook(book,'Categorizacion.xlsx');return rows;
+        });
+        assert.equal(payload.find(row=>row['Cuenta efectivo']==='B1')['Cuenta valores'],'P1');
         assert(!JSON.stringify(payload).includes('Cliente múltiple'));
-        await page.locator('[data-clear-balance-links]').click();
-        assert.equal(await page.evaluate(()=>Object.keys(OverviewPanel.state.balanceLinks).length),0);
-        await page.locator('[data-import-balance-links]').setInputFiles({name:'cruces.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(payload))});
-        await page.waitForFunction(()=>OverviewPanel.state.balanceLinks.B1==='P1');
+        assert.equal(await page.evaluate(()=>OverviewPanel.state.balanceLinks.B1),'P1');
         assert.deepEqual(errors,[]);
         process.stdout.write('Panel: neteo, control, categorización, banda y vistas desktop/mobile OK.\n');
     }finally{await browser.close();}

@@ -3948,6 +3948,10 @@
                     positions: aggregatePositionsState?.rows?.length || 0,
                     assetClass: assetClassScreenerState?.records?.length || 0
                 };
+                for(const role of ['gdc','gici']){
+                    const badge=document.getElementById(`scoringDataStatus-${role}`),source=window.APP_CONFIDENTIAL&&typeof SharedData!=='undefined'?SharedData.state.loaded[role]:null;
+                    if(source&&badge){badge.dataset.loaded='true';badge.textContent=`Cargado · ${source.name}`;}
+                }
                 Object.entries(counts).forEach(([key, count]) => {
                     const badge = document.getElementById(`scoringDataStatus-${key}`);
                     if (!badge) return;
