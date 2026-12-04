@@ -6,7 +6,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
    const page=await browser.newPage({viewport:{width:1500,height:1000}}),errors=[],requests=[];
    page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(/^https?:/.test(r.url()))requests.push(r.url());});
    if(edition==='web')await page.route('https://**/*',route=>{
-    const url=route.request().url(),manifest=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../assets/vendor/local/manifest.json'))),entry=manifest.find(e=>e.url===url||url==='https://cdn.tailwindcss.com'&&e.file==='tailwind.js');
+    const url=route.request().url(),manifest=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../assets/vendor/local/manifest.json'))),entry=manifest.find(e=>e.url===url||url.startsWith('https://cdn.tailwindcss.com/')&&e.file==='tailwind.js');
     return entry?route.fulfill({path:path.resolve(__dirname,'../assets/vendor/local',entry.file)}):route.abort();
    });
    await page.goto(pathToFileURL(path.resolve(__dirname,edition==='web'?'../dist/web/index.html':'../local-release/local.html')).href,{waitUntil:'domcontentloaded',timeout:60000});
