@@ -11,7 +11,7 @@ desktop = shell.SpecialFolders("Desktop")
 Set shortcut = shell.CreateShortcut(files.BuildPath(desktop, "GP APP.lnk"))
 shortcut.TargetPath = files.BuildPath(folder, "local.html")
 shortcut.WorkingDirectory = folder
-shortcut.IconLocation = files.BuildPath(folder, "assets\gp-app.ico") & ",0"
-shortcut.Description = "GP APP - Gestion Patrimonial local, sin conexiones externas"
+shortcut.IconLocation = files.BuildPath(folder, "assets\gp-app-rounded.ico") & ",0"
+shortcut.Description = "GP APP - Gestion Patrimonial"
 shortcut.Save
 MsgBox "Acceso GP APP creado en el escritorio. Conserva esta carpeta en su ubicacion.", 64, "GP APP"

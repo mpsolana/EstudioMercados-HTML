@@ -6,7 +6,6 @@ execFileSync(process.execPath,[path.join(__dirname,'build-local.cjs')],{stdio:'i
 fs.rmSync(output,{recursive:true,force:true});fs.mkdirSync(output,{recursive:true});
 const {build,copyAssets}=require('./edition-builder.cjs');
 const artifact=build('local');copyAssets(output,artifact.assets);
-fs.copyFileSync(path.join(root,'assets/gp-app.ico'),path.join(output,'assets/gp-app.ico'));
 fs.copyFileSync(path.join(root,'local.html'),path.join(output,'local.html'));
 fs.copyFileSync(path.join(root,'README.local.md'),path.join(output,'LEEME.md'));
 fs.copyFileSync(path.join(root,'README.editions.md'),path.join(output,'Dos versiones GP APP.md'));

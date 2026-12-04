@@ -34,19 +34,19 @@ const assert=require('node:assert/strict'),path=require('node:path'),{pathToFile
   // Mixed metadata, including a new ISIN, writes together to newly created sheets.
   await second.locator('[name=type]').selectOption('RF');await second.locator('[name=generic]').fill('RF EUROPA');
   await second.locator('[name=duration]').fill('3.7');await second.locator('[name=ytm]').fill('4.25');await second.locator('[name=ter]').fill('0');
-  await second.locator('[name=ticker]').fill('NEW.TEST');await second.locator('[name=eurExpo]').fill('100');await second.locator('[name=usdExpo]').fill('0');await second.locator('[name=otherExpo]').fill('0');
+  assert.equal(await second.locator('[name=ticker]').count(),0);await second.locator('[name=eurExpo]').fill('100');await second.locator('[name=usdExpo]').fill('0');await second.locator('[name=otherExpo]').fill('0');
   await second.getByRole('button',{name:'Guardar activo',exact:true}).click();
   await page.waitForFunction(()=>memoryFiles.categories.writes===2&&!SharedData.state.busy);
   assert.equal(await second.count(),0);
-  const saved=await page.evaluate(()=>{const book=XLSX.read(memoryFiles.categories.bytes(),{type:'array'}),row=sheet=>XLSX.utils.sheet_to_json(book.Sheets[sheet]).find(row=>row.ISIN==='ES0000000002'||row.Identificador==='ES0000000002');return {mapping:row('Categorización')['TIPO ACTIVO +'],ytm:row('Renta fija')['YTM (%)'],duration:row('Renta fija')['Duracion modificada (anos)'],ticker:row('Yahoo tickers')['Ticker Yahoo'],ter:row('Fondos Santalucia')['TER (%)']};});
-  assert.deepEqual(saved,{mapping:'RF EUROPA',ytm:.0425,duration:3.7,ticker:'NEW.TEST',ter:0});
-  assert.match(await page.locator('[data-category-save-status]').innerText(),/Guardado local completado.*celdas verificadas/);
+  const saved=await page.evaluate(()=>{const book=XLSX.read(memoryFiles.categories.bytes(),{type:'array'}),row=sheet=>XLSX.utils.sheet_to_json(book.Sheets[sheet]).find(row=>row.ISIN==='ES0000000002'||row.Identificador==='ES0000000002');return {mapping:row('Categorización')['TIPO ACTIVO +'],ytm:row('Renta fija')['YTM (%)'],duration:row('Renta fija')['Duracion modificada (anos)'],preservedTicker:XLSX.utils.sheet_to_json(book.Sheets['Yahoo tickers'])[0]['Ticker Yahoo'],ter:row('Fondos Santalucia')['TER (%)']};});
+  assert.deepEqual(saved,{mapping:'RF EUROPA',ytm:.0425,duration:3.7,preservedTicker:'OLD',ter:0});
+  assert.match(await page.locator('[data-category-save-status]').innerText(),/Guardado completado.*celdas verificadas/);
   // No-op is explicit; it never reports a successful write.
   await page.getByRole('button',{name:'Guardar cambios',exact:true}).click();assert.match(await page.locator('[data-category-save-status]').innerText(),/No hay cambios pendientes/);
   await first.locator('[name=ter]').fill('0.55');await page.getByRole('button',{name:'Guardar cambios',exact:true}).click();await page.waitForFunction(()=>memoryFiles.categories.writes===3&&!SharedData.state.busy);
-  // An invalid ticker leaves the draft visible and never writes an old value as success.
-  await first.locator('[name=ticker]').fill('INVALID TICKER');await page.getByRole('button',{name:'Guardar cambios',exact:true}).click();assert.match(await page.locator('[data-category-save-status]').innerText(),/Ticker Yahoo no válido/);assert.equal(await page.evaluate(()=>memoryFiles.categories.writes),3);
-  await first.locator('[name=ticker]').fill('VALID.TEST');await page.getByRole('button',{name:'Guardar cambios',exact:true}).click();await page.waitForFunction(()=>memoryFiles.categories.writes===4&&!SharedData.state.busy);
+  // An invalid TER leaves the draft visible and never reports an old value as saved.
+  await first.locator('[name=ter]').fill('-1');await page.getByRole('button',{name:'Guardar cambios',exact:true}).click();assert.match(await page.locator('[data-category-save-status]').innerText(),/no pueden ser negativos/);assert.equal(await page.evaluate(()=>memoryFiles.categories.writes),3);
+  await first.locator('[name=ter]').fill('0.60');await page.getByRole('button',{name:'Guardar cambios',exact:true}).click();await page.waitForFunction(()=>memoryFiles.categories.writes===4&&!SharedData.state.busy);
   // Creation and repeat update of the cash links sheet through the same global save.
   await page.evaluate(()=>{OverviewPanel.state.balances=[{account:'CASH1',description:'Cliente sintético',currency:'EUR',amount:120}];OverviewPanel.render();});
   await page.locator('[data-balance-source="CASH1"]').selectOption('ACCT1');await page.getByRole('button',{name:'Guardar cambios',exact:true}).click();await page.waitForFunction(()=>memoryFiles.categories.writes===5&&!SharedData.state.busy);

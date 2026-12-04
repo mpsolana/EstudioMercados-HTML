@@ -17,7 +17,7 @@ document.addEventListener('DOMContentLoaded',()=>{
    if(!entries.length)throw Error(failures.join(' · '));
    const payload={format:'gp-public-prices',version:1,createdAt:new Date().toISOString(),series:entries};PriceExchangeCore.validate(payload);
    const link=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(payload)],{type:'application/json'}));link.href=url;link.download='GP-APP-precios-'+new Date().toISOString().slice(0,10)+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-   status.textContent=`Descargados ${entries.length} históricos. Importa el archivo en GP APP Local.${failures.length?' No incluidos: '+failures.join(' · '):''}`;
+   status.textContent=`Descargados ${entries.length} históricos públicos.${failures.length?' No incluidos: '+failures.join(' · '):''}`;
   }catch(error){status.textContent='No se ha completado: '+error.message;}finally{button.disabled=false;}
  });
  const today=new Date();document.getElementById('gpPublicEnd').value=today.toISOString().slice(0,10);today.setFullYear(today.getFullYear()-15);document.getElementById('gpPublicStart').value=today.toISOString().slice(0,10);

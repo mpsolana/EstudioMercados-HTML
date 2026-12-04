@@ -5,7 +5,8 @@
  window.APP_CONFIDENTIAL=local;
  window.APP_OFFLINE_ENTRY=true;
  window.APP_EDITION='local';
- const blocked=()=>new Error('Edición local: acceso a red desactivado. Utiliza datos importados y tipos de cambio manuales.');
+ window.APP_EXCEL_ONLY=true;
+ const blocked=()=>new Error('Operación no disponible. Utiliza los Excel cargados y los tipos de cambio del panel.');
  // CSP is the primary boundary. These guards also give callers a useful error.
  window.fetch=()=>Promise.reject(blocked());
  XMLHttpRequest.prototype.open=function(){throw blocked();};

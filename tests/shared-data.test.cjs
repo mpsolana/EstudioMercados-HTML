@@ -18,6 +18,14 @@ test('committee detection precedes generic masters',()=>{
  assert.equal(core.classify([...master,sheet('Carteras Modelo'),sheet('GDC Estado'),sheet('GICI Estado')]),'gici');
  assert.equal(core.classify([sheet('weights',['ticker','weight'])]),null);
 });
+test('approved third-party funds require valid headers and preserve filename and sheet detection',()=>{
+ const rows=[[],[],['ISIN','Categoría SL','Nombre de la Categoría ','Nombre']];
+ assert.equal(core.classify([{name:'Fondos',rows}],'Fondos de terceros 202611.xlsx'),'approved');
+ assert.equal(core.classify([{name:'Listado',rows}],'FÓNDOS DE TERCEROS diciembre.xlsx'),'approved');
+ assert.equal(core.classify([sheet('Listado',['ISIN','Nombre'])],'Fondos de terceros vacío.xlsx'),null);
+ assert.equal(core.classify([sheet('Otro',['ISIN','Nombre','Categoría SL'])],'Otro.xlsx'),null);
+ assert.ok(core.order.indexOf('approved')<core.order.indexOf('master'));
+});
 test('Control DNI uses the existing positional contract',()=>{
  const header=Array(65).fill('');header[2]='CUENTA (Inversis)';header[49]='PERFIL GESTION ID';
  assert.equal(core.classify([sheet('Control DNI & TEST',[],[],header)]),'control');

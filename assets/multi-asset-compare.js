@@ -167,6 +167,7 @@
         return `${result.rows.length} fechas comunes · ${result.rows[0].date.toISOString().slice(0,10)} a ${result.rows.at(-1).date.toISOString().slice(0,10)}. Correlación: retornos ${result.correlationFrequency==='A'?'anuales (cierres no solapados)':`de frecuencia ${result.correlationFrequency}; menos de cuatro años para estimar correlación anual`}.${result.benchmark?` Benchmark: ${result.benchmark.ticker}.`:''}${currencies.size>1?' Aviso: divisas distintas sin convertir.':''}${unadjusted.length?` Aviso: ${[...new Set(unadjusted.map(asset=>asset.ticker))].join(', ')} usa cierre no ajustado.`:''}`;
     }
     function init(){
+        if(window.APP_EXCEL_ONLY)return;
         const section=document.getElementById('section-individual'),single=section?.querySelector(':scope > .container');if(!single)return;
         const nav=document.createElement('nav');nav.className='individual-mode-tabs';nav.setAttribute('aria-label','Vistas de analisis individual');
         nav.innerHTML='<button type="button" data-individual-mode="single" aria-pressed="true">Analisis de activo</button><button type="button" data-individual-mode="compare" aria-pressed="false">Comparar activos</button>';

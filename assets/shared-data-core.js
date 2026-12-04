@@ -1,9 +1,9 @@
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.SharedDataCore=api;})(typeof globalThis!=='undefined'?globalThis:this,()=>{
  'use strict';
  const key=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\+/g,' plus ').replace(/%/g,' pct ').replace(/[^a-z0-9]+/g,' ').trim();
- const roles={universe:'Universo de fondos',master:'Maestro de cartera',gdc:'Cartera modelo GDC',gici:'Cartera modelo GICI',categories:'Categorización',positions:'Posiciones',balances:'Saldos',control:'Clientes · Control DNI'};
- const order=['universe','master','gdc','gici','categories','positions','balances','control'];
- function classify(sheets){
+ const roles={universe:'Universo de fondos',approved:'Fondos aprobados · Fondos de terceros',master:'Maestro de cartera',gdc:'Cartera modelo GDC',gici:'Cartera modelo GICI',categories:'Categorización',positions:'Posiciones',balances:'Saldos',control:'Clientes · Control DNI'};
+ const order=['universe','approved','master','gdc','gici','categories','positions','balances','control'];
+ function classify(sheets,fileName=''){
   const named=name=>sheets.find(sheet=>key(sheet.name)===key(name));
   const headers=(sheet,groups)=>sheet?.rows?.some(row=>{const cells=new Set(row.map(key));return groups.every(group=>group.some(header=>cells.has(key(header))));});
   const any=groups=>sheets.some(sheet=>headers(sheet,groups));
@@ -17,6 +17,7 @@
   if(any([['TRANSACTIONAL ACCOUNT'],['BALANCE'],['CURRENCY']]))return 'balances';
   if(any([['ISIN'],['INSTRUMENT','Instrumento','Security Name'],['INVERSIS ACCOUNT NUMBER','ACCOUNT'],['DIV INSTITUTION COUNTER VALUE','Contravalor EUR']]))return 'positions';
   if(['weights','pesos','cartera scoring','cartera individual','cartera'].some(name=>headers(named(name),[['ticker','ISIN'],['weight','peso','pesos']]))&&['prices','precios','posis','historico','historicos','nav'].some(named))return 'master';
+  if((key(fileName).startsWith('fondos de terceros')||sheets.some(sheet=>['fondos','aprobados','terceros'].includes(key(sheet.name))))&&any([['ISIN'],['Nombre'],['Categoría SL','Nombre de la Categoría','Grupo Gestora']]))return 'approved';
   return null;
  }
  function eligible(name){return /\.xlsx?$/i.test(name)&&!/^~\$/.test(name);}

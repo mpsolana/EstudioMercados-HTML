@@ -12,7 +12,8 @@ const networkFunctions=new Set(['loadMarketsData','loadMarketsExtras','loadValor
 function build(edition){
  const local=edition==='local',source=fs.readFileSync(path.join(root,'index.html'),'utf8'),doc=parse5.parse(source),scripts=[];
  const body=(()=>{let b;walk(doc,n=>{if(n.tagName==='body')b=n;});return b;})(),head=(()=>{let h;walk(doc,n=>{if(n.tagName==='head')h=n;});return h;})();
- walk(head,n=>{if(n.tagName==='link'&&attr(n,'rel')==='icon'){n.attrs=n.attrs.filter(a=>!['href','type'].includes(a.name));n.attrs.push({name:'href',value:'assets/gp-app.ico'},{name:'type',value:'image/x-icon'});}});
+ walk(head,n=>{if(n.tagName==='link'&&attr(n,'rel')==='icon'){n.attrs=n.attrs.filter(a=>!['href','type'].includes(a.name));n.attrs.push({name:'href',value:'assets/gp-app-rounded.ico'},{name:'type',value:'image/x-icon'});}});
+ publicAssets.add('gp-app-rounded.ico');
  walk(doc,node=>{if(node.tagName==='script'&&!attr(node,'src')){const text=node.childNodes[0]?.value||'';scripts.push({text,ast:acorn.parse(text,{ecmaVersion:'latest'})});remove(node);}});
  if(!local){
   // Public company valuation used to live inside Individual; retain it in the public valuation section.
@@ -25,36 +26,41 @@ function build(edition){
  // No hidden private sections or dormant private import inputs in the web artifact.
  if(!local)walk(doc,n=>{if(n.tagName==='input'&&attr(n,'type')==='file')remove(n);});
  else {
-  remove(find(doc,'tab-valuation'));remove(find(doc,'content-valuation'));
-  walk(doc,n=>{if(n.tagName==='button'&&attr(n,'onclick')?.includes("loadAssetAllocationFromMarkets('indices')"))remove(n);});
+  for(const name of ['valuation','correlation','vix','oil','rates']){remove(find(doc,'tab-'+name));remove(find(doc,'content-'+name));}
+  remove(find(doc,'individualDrawdownCompare')?.parentNode);
+  walk(doc,n=>{if(n.tagName==='button'&&attr(n,'onclick')?.includes('loadAssetAllocationFromMarkets('))remove(n);});
+  const ticker=find(doc,'tickerInput'),group=ticker.parentNode.parentNode;group.childNodes=[];
+  append(group,'<label class="block text-xs font-bold text-gray-500 uppercase mb-1" for="gpExcelAsset">Activo del Maestro Excel</label><input id="gpExcelSearch" type="search" class="w-full p-2 border rounded text-sm mb-2" placeholder="Filtrar por nombre o ISIN"><select id="gpExcelAsset" class="w-full p-2 border rounded text-sm"><option value="">Carga el Maestro Excel en Carga de datos</option></select><input id="tickerInput" type="hidden" value="">');
+  const dictionary=find(doc,'tickerSearch')?.parentNode?.parentNode;if(dictionary)remove(dictionary);
   const help=find(doc,'section-ayuda'),education=find(doc,'financialEducation');if(education)remove(education);
-  if(help){help.childNodes=[];append(help,'<div class="container mx-auto p-6"><section class="bg-white p-6"><h2 class="text-xl font-bold">GP APP Local · guía de uso</h2><ol class="list-decimal pl-5 space-y-3 mt-4"><li>Vincula las BBDD y Control DNI en Panel de control, revisa los archivos y carga la selección.</li><li>Utiliza los históricos del Maestro Excel o importa el JSON público descargado desde GP APP Mercados. Los tickers y las divisas necesarios deben estar en ese archivo.</li><li>Configura y calcula el análisis individual, cartera, optimizador o sensibilidad. No se consultan API externas. Si falta un histórico o un cambio de divisa, impórtalo o completa el dato manual permitido.</li><li>Guarda las ediciones con los botones de cada sección y comprueba la confirmación. OneDrive sincroniza después el archivo corporativo.</li></ol><p class="mt-4">Después de importar precios nuevos, vuelve a calcular los resultados afectados. La versión web se utiliza exclusivamente con datos públicos; los documentos de clientes permanecen en esta versión y en las ubicaciones corporativas autorizadas.</p></section></div>');if(education){help.childNodes.push(education);education.parentNode=help;}}
+  if(help){help.childNodes=[];append(help,'<div class="container mx-auto p-6"><section class="bg-white p-6"><h2 class="text-xl font-bold">GP APP · guía de uso</h2><ol class="list-decimal pl-5 space-y-3 mt-4"><li>Vincula las BBDD y Control DNI en Panel de control, revisa los archivos y carga la selección.</li><li>Carga el Maestro Excel con pesos e históricos. En Análisis Individual, selecciona el activo del Maestro y el periodo.</li><li>Configura y calcula el análisis de cartera, optimizador o sensibilidad con los datos del Excel. Completa los tipos de cambio necesarios en el panel.</li><li>Guarda las ediciones con los botones de cada sección y comprueba la confirmación. OneDrive sincroniza después el archivo corporativo.</li></ol><p class="mt-4">Después de cargar un Excel actualizado, vuelve a calcular los resultados afectados.</p></section></div>');if(education){help.childNodes.push(education);education.parentNode=help;}}
  }
  walk(doc,node=>{
   const url=attr(node,'src')||attr(node,'href');if(!url?.startsWith('assets/'))return;const file=url.slice(7);
   if(local?onlineAssets.has(file):!publicAssets.has(file)&&!file.startsWith('vendor/'))remove(node);
  });
- const entryAssets=local?['price-exchange-core.js','local-market-data.js','edition-local.js']:['price-exchange-core.js','edition-web.js'];
- for(const file of entryAssets)append(head,`<script ${file.startsWith('edition-')?'defer':''} src="assets/${file}"></script>`);
+ const entryAssets=local?['excel-data-context.js','excel-analysis.js']:['price-exchange-core.js','edition-web.js'];
+ for(const file of entryAssets)append(head,`<script ${file.startsWith('edition-')||file==='excel-analysis.js'?'defer':''} src="assets/${file}"></script>`);
  const nav=find(doc,'section-btn-'+(local?'panel':'mercados'))?.parentNode;
- append(body,`<div id="gpExchange" style="background:white;border-top:1px solid #cbd5e1;padding:20px;max-width:1400px;margin:20px auto;color:#173b63">
+ if(!local){append(body,`<div id="gpExchange" style="background:white;border-top:1px solid #cbd5e1;padding:20px;max-width:1400px;margin:20px auto;color:#173b63">
  <h2 style="font-size:20px;font-weight:700">${local?'Históricos públicos importados':'Descargar históricos para GP APP Local'}</h2>
  ${local?'<p>Importa únicamente el archivo de precios descargado en GP APP Mercados. Los Excel de clientes se cargan en Panel de control. Esta edición no realiza consultas online.</p><label>Archivo de precios (.json) <input id="gpPriceFile" type="file" accept=".json,application/json"></label><p id="gpPriceStatus" role="status" aria-live="polite">Sin archivo de precios importado.</p><details><summary>Históricos disponibles, fechas y divisas</summary><ul id="gpPriceList"></ul></details>':'<p>Consulta solo datos públicos. No introduzcas nombres de clientes, cuentas, posiciones ni importes. La fecha final es exclusiva según Yahoo; el archivo indica las fechas efectivamente disponibles.</p><label>Tickers públicos (separados por espacios)<textarea id="gpPublicTickers" rows="2" style="display:block;border:1px solid #94a3b8;width:100%;padding:8px">^GSPC ^STOXX50E ^VIX CL=F ^IRX EURUSD=X</textarea></label><div style="display:flex;gap:16px;flex-wrap:wrap;margin:12px 0"><label>Desde <input id="gpPublicStart" type="date"></label><label>Hasta <input id="gpPublicEnd" type="date"></label><button id="gpDownloadPrices" style="background:#204f78;color:white;padding:8px 16px">Descargar precios</button></div><p id="gpDownloadStatus" role="status" aria-live="polite">Este archivo contiene únicamente históricos públicos.</p>'}</div>`);
  // Put the exchange controls before the content so imports/downloads have an obvious entry point.
- const exchange=find(doc,'gpExchange');remove(exchange);const firstSection=body.childNodes.findIndex(n=>attr(n,'id')?.startsWith('section-'));body.childNodes.splice(firstSection<0?body.childNodes.length:firstSection,0,exchange);exchange.parentNode=body;
- if(nav)append(nav,`<span style="padding:16px;color:#526b83;font-size:12px;white-space:nowrap">GP APP · ${local?'Local · sin red':'Mercados · datos públicos'}</span>`);
+ const exchange=find(doc,'gpExchange');remove(exchange);const firstSection=body.childNodes.findIndex(n=>attr(n,'id')?.startsWith('section-'));body.childNodes.splice(firstSection<0?body.childNodes.length:firstSection,0,exchange);exchange.parentNode=body;}
+ if(nav&&!local)append(nav,'<span style="padding:16px;color:#526b83;font-size:12px;white-space:nowrap">GP APP · Mercados</span>');
  let nodes=[];scripts.forEach((script,index)=>{for(const node of script.ast.body){if(node.type==='FunctionDeclaration'||node.type==='VariableDeclaration')nodes.push({node,text:script.text.slice(node.start,node.end),index});else if(!local&&index===3)nodes.push({node,text:script.text.slice(node.start,node.end),index});}});
  const overrides={
   switchSection:`function switchSection(name){if(!${JSON.stringify(allowed)}.includes(name))return;document.querySelectorAll('.app-section').forEach(n=>n.classList.toggle('active',n.id==='section-'+name));document.querySelectorAll('.top-nav-btn').forEach(n=>n.classList.toggle('active',n.id==='section-btn-'+name));${local?"if(name==='panel')OverviewPanel.render();":"if(name==='macro'&&!Object.keys(macroRawData).length&&!document.getElementById('macroLoadBtn')?.disabled)loadMacroData();"}setTimeout(()=>window.dispatchEvent(new Event('resize')),120);}`,
   updateStatus:`function updateStatus(message){const node=document.getElementById('statusText')||document.getElementById('gpDownloadStatus');if(node)node.textContent=message;}`,
-  updateVersionTimestamp:`function updateVersionTimestamp(){document.title='GP APP · ${local?'Local':'Mercados'}';const node=document.getElementById('versionLabel');if(node)node.textContent='GP APP · ${local?'Local · sin red':'Mercados'}';}`
+  updateVersionTimestamp:`function updateVersionTimestamp(){document.title='${local?'GP APP':'GP APP · Mercados'}';const node=document.getElementById('versionLabel');if(node)node.textContent='${local?'GP APP':'GP APP · Mercados'}';}`
  };
  if(local){
   nodes=nodes.filter(item=>item.index<2);
-  overrides.fetchYahooData='async function fetchYahooData(ticker,start,end){return MarketData.prices(ticker,start,end);}';
+  overrides.runAnalysis='async function runAnalysis(useLoaded=false){return ExcelAnalysis.run(useLoaded);}';
+  overrides.fetchYahooData="async function fetchYahooData(){throw Error('Utiliza los históricos del Maestro Excel.');}";
   overrides.fetchOpenFigiIsin='async function fetchOpenFigiIsin(){return null;}';
   overrides.fetchOpenFigiJson='async function fetchOpenFigiJson(){return null;}';
-  overrides.loadAssetAllocationFromMarkets=`async function loadAssetAllocationFromMarkets(){const series={},labels={};for(const [ticker,meta] of MarketData.metadata){const monthly=monthlyReturnsFromPrices(globalAssetsData[ticker]||[]);if(monthly.length>=12){series[ticker]=monthly;labels[ticker]=meta.name||ticker;}}if(!Object.keys(series).length)return alert('Importa históricos públicos con al menos 12 retornos mensuales o utiliza el Maestro Excel.');setupAssetAllocationState(series,labels,'Históricos públicos importados');}`;
+  overrides.loadAssetAllocationFromMarkets="async function loadAssetAllocationFromMarkets(){throw Error('Utiliza los históricos del Maestro Excel.');}";
   nodes=nodes.filter(item=>!networkFunctions.has(item.node.id?.name)||overrides[item.node.id?.name]);
  }
  for(const item of nodes)if(overrides[item.node.id?.name]){item.text=overrides[item.node.id.name];item.node=acorn.parse(item.text,{ecmaVersion:'latest'}).body[0];}
@@ -69,9 +75,10 @@ function build(edition){
   const forbidden=['OverviewPanel','SharedData','GdcModel','importAggregatePositionsFile','importFundUniverseFile','loadPortfolioSeries','showDirectoryPicker','showOpenFilePicker','createWritable','Control DNI'];
   const js=nodes.map(n=>n.text).join('\n');for(const name of forbidden)if(js.includes(name))throw Error('Private dependency reached public build: '+name);
  }
- const startup=`window.addEventListener('load',()=>{updateVersionTimestamp();${local?"renderTickerDictionary();document.getElementById('endDate').value=new Date().toISOString().slice(0,10);":""}switchSection('${local?'panel':'mercados'}');});`;
+ const startup=`window.addEventListener('load',()=>{updateVersionTimestamp();${local?"document.getElementById('endDate').value=new Date().toISOString().slice(0,10);":""}switchSection('${local?'panel':'mercados'}');});`;
  append(body,'<script>'+nodes.map(n=>n.text).join('\n')+'\n'+startup+'</script>');
  let html=parse5.serialize(doc);
+ if(!local)html=html.replaceAll('Descargar históricos para GP APP Local','Descargar históricos públicos');
  if(local){
   html=html.replaceAll('Conectando a Yahoo Finance para','Leyendo histórico importado de').replaceAll('Descargando datos de precios...','Leyendo precios importados...');
   html=html.replaceAll('Ticker (Yahoo)','Ticker del histórico importado').replaceAll('Prueba: ^STOXX50E, BTC-USD, AAPL','Introduce un ticker presente en el archivo público importado.');

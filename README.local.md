@@ -2,9 +2,9 @@
 
 Descomprime el paquete completo en tu equipo y abre `local.html` con Chrome, Edge o Brave. Conserva la carpeta `assets` junto al HTML. No publiques esta edición en una web ni incorpores Excel de clientes al repositorio de código.
 
-Para crear el icono del escritorio, ejecuta **Crear acceso GP APP.vbs** después de descomprimir en una ubicación estable. El acceso se llama **GP APP** y utiliza el logo de la web. Si la empresa bloquea scripts, crea manualmente el acceso a `local.html` y selecciona `assets/gp-app.ico`; no cambies políticas de seguridad. Si mueves la carpeta, vuelve a crear el acceso.
+Para crear el icono del escritorio, ejecuta **Crear acceso GP APP.vbs** después de descomprimir en una ubicación estable. El acceso se llama **GP APP** y utiliza el logo de la web con esquinas redondeadas. Si la empresa bloquea scripts, crea manualmente el acceso a `local.html` y selecciona `assets/gp-app-rounded.ico`; no cambies políticas de seguridad. Si mueves la carpeta, vuelve a crear el acceso.
 
-La web GP APP Mercados sirve para consultas públicas y descarga de precios. En esta versión privada, importa su JSON desde **Históricos públicos importados** antes de utilizar tickers. Las fechas y divisas disponibles se muestran en el desplegable. No se realizan consultas Yahoo ni OpenFIGI; vuelve a calcular los análisis afectados después de importar nuevos precios. Los históricos del Maestro Excel siguen su flujo habitual.
+GP APP trabaja con vuestros Excel. Carga el Maestro con pesos e históricos y selecciona el activo en Análisis Individual. Las fechas iniciales proceden del histórico del activo; puedes acotarlas antes de calcular. No se requiere ningún JSON de cotizaciones ni se muestra un importador de históricos públicos. Se conservan los análisis calculables con el Excel y se retiran las funciones que necesitaban Yahoo.
 
 ## Primera carga
 
@@ -16,7 +16,7 @@ La web GP APP Mercados sirve para consultas públicas y descarga de precios. En 
 
 Al vincular se muestra el progreso y el número de Excel encontrados y reconocidos. Vincular descubre y propone los archivos: los datos se incorporan al análisis después de pulsar **Cargar selección**. Si no se encuentra ningún Excel, se indica qué carpeta seleccionar. Un archivo no disponible en OneDrive se señala con su nombre y no impide revisar los demás; comprueba que esté descargado en el equipo y vuelve a revisar.
 
-Se reconocen las hojas y las columnas, aunque cambie el nombre del archivo. Los tipos compatibles son universo/ranking, Maestro con pesos y precios, estados GDC y GICI, categorización, posiciones, saldos y Control DNI. El Control requiere su formato habitual de columnas y la hoja `Control DNI & TEST`. Los formatos desconocidos y los Excel temporales no se cargan. Solo se inspeccionan los archivos de primer nivel de las carpetas seleccionadas.
+Se reconocen las hojas y las columnas, aunque cambie el nombre del archivo. Los tipos compatibles son universo/ranking, fondos aprobados («Fondos de terceros…», con ISIN, Nombre y categoría), Maestro con pesos y precios, estados GDC y GICI, categorización, posiciones, saldos y Control DNI. El Control requiere su formato habitual de columnas y la hoja `Control DNI & TEST`. Los formatos desconocidos y los Excel temporales no se cargan. Solo se inspeccionan los archivos de primer nivel de las carpetas seleccionadas.
 
 ## Actualización y navegadores
 
@@ -68,7 +68,7 @@ La edición local incluye las bibliotecas en el paquete y bloquea las conexiones
 
 GitHub/Vercel publica exclusivamente `dist/web`, generado mediante `npm run build:web` según `vercel.json`, con las API públicas. El `index.html` raíz es fuente de desarrollo y no debe publicarse directamente. `local.html` es la entrada privada y no se publica desde Git. Las mejoras de fecha opcional de matrices están en la web; las barras/rangos frente a peers de Comparativa de universo están en la local. No se ha habilitado red en la entrada que lee las BBDD confidenciales. El archivo «Dos versiones GP APP.md» explica el intercambio y la distribución.
 
-Para combinar actualización automática de cotizaciones y datos privados, la separación propuesta es un recolector sin acceso a las BBDD que obtenga un catálogo público predefinido y entregue solo precios a la aplicación privada. El componente privado no debe remitir posiciones, cuentas, ficheros, parámetros libres de consulta ni selecciones de activos al recolector. Los precios pueden entrar mediante un archivo validado; automatizarlo requiere un componente local separado. No basta añadir una API o permitir un dominio en CSP a la misma página que lee los archivos. Este diseño no está implementado en esta entrega y no constituye una garantía de riesgo cero ni una aprobación de seguridad corporativa.
+No se ha incorporado un recolector ni un puente automático con la web de Mercados. Los cálculos privados dependen de los Excel cargados y de los parámetros introducidos por el gestor.
 
 La aplicación no guarda las nuevas fuentes en localStorage o en una base de datos del navegador. Las ediciones siguen en memoria hasta pulsar Guardar o descargar una copia; el guardado explícito modifica el archivo de origen autorizado. No hay edición simultánea transaccional, publicación de propuestas o un servicio central de versiones oficiales.
 

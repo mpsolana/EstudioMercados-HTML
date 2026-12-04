@@ -146,16 +146,16 @@ function portfolioWorkspaceWarning(){
     const missing=[];
     if(['initial','aggregate','screener','model'].includes(scope)&&!fundUniverseState?.records?.length)missing.push('ranking del universo');
     if(scope==='initial'&&!fundPortfolioRows?.length&&!fundProposalState?.rows?.length)missing.push('cartera modelo u origen manual');
-    if(scope==='individual'&&tool==='main'&&!loadedPortfolio?.portfolioData?.length)missing.push('Maestro con históricos posis/prices o cartera Yahoo');
+    if(scope==='individual'&&tool==='main'&&!loadedPortfolio?.portfolioData?.length)missing.push((window.APP_EXCEL_ONLY?'Maestro con históricos posis/prices':'Maestro con históricos posis/prices o cartera Yahoo'));
     if(scope==='individual'&&tool==='scoring'&&!fundPortfolioRows?.length)missing.push('cartera modelo');
     if(scope==='individual'&&tool==='scoring'&&!fundUniverseState?.records?.length)missing.push('ranking del universo');
     if(scope==='individual'&&tool==='funds'&&!fundUniverseState?.records?.length)missing.push('ranking del universo');
-    if(scope==='individual'&&tool==='funds'&&!Object.keys(loadedPortfolio?.priceSeries||{}).length)missing.push('Maestro con históricos posis/prices o cartera Yahoo');
-    if(scope==='individual'&&tool==='assets'&&!loadedPortfolio?.portfolioData?.length)missing.push('Maestro con históricos posis/prices o cartera Yahoo');
+    if(scope==='individual'&&tool==='funds'&&!Object.keys(loadedPortfolio?.priceSeries||{}).length)missing.push((window.APP_EXCEL_ONLY?'Maestro con históricos posis/prices':'Maestro con históricos posis/prices o cartera Yahoo'));
+    if(scope==='individual'&&tool==='assets'&&!loadedPortfolio?.portfolioData?.length)missing.push((window.APP_EXCEL_ONLY?'Maestro con históricos posis/prices':'Maestro con históricos posis/prices o cartera Yahoo'));
     if(scope==='aggregate'&&!aggregatePositionsState.rows.length)missing.push('posiciones agregadas');
     if(scope==='aggregate'&&tool==='massive'&&!Object.keys(loadedPortfolio?.priceSeries||{}).length)missing.push('Maestro con históricos posis/prices');
     if(scope==='model'&&!GdcModel.state.models.length)missing.push('Excel GDC en Carga de datos');
-    if(scope==='comparison'&&!PortfolioCompare.state.sources.some(Boolean))return 'Añade una cartera Excel, un activo Yahoo o una cartera Yahoo para iniciar la comparativa.';
+    if(scope==='comparison'&&!PortfolioCompare.state.sources.some(Boolean))return 'Añade una cartera Excel para iniciar la comparativa.';
     return missing.length?`Para completar esta vista, carga: ${missing.join(' y ')}.`:'';
 }
 function portfolioCalculationSettings() {
@@ -356,6 +356,7 @@ function initializePortfolioWorkspace() {
     importGrid.querySelector('h3').textContent='Formato alternativo de cartera';
     importGrid.querySelector('h3+p').textContent='Elige backtest si el archivo contiene pesos y precios; elige evolución real si contiene una serie de valor liquidativo.';
     importGrid.querySelector('#portfolioImportHelp').textContent='Backtest: hoja weights (ticker, weight) y hoja prices (date y una columna por ticker). Real: hoja portfolio (date, value).';
+    if(!window.APP_EXCEL_ONLY){
     const yahooPanel=document.createElement('section');yahooPanel.id='portfolioSubtabContent-yahoo';yahooPanel.className='portfolio-subtab-content workspace-panel';yahooPanel.dataset.workspacePanel='';root.append(yahooPanel);
     yahooPanel.innerHTML='<h3 class="workspace-subtitle">Crear cartera con Yahoo Finance</h3><div class="workspace-settings workspace-yahoo-dates"><label>Desde<input type="date" id="workspaceYahooStart"></label><label>Hasta<input type="date" id="workspaceYahooEnd"></label></div>';
     for(const [local,global] of [['workspaceYahooStart','startDate'],['workspaceYahooEnd','endDate']]){const field=yahooPanel.querySelector(`#${local}`),source=document.getElementById(global);field.value=source?.value||(global==='endDate'?new Date().toISOString().slice(0,10):'');if(source)source.value=field.value;field.addEventListener('change',()=>{if(source)source.value=field.value;});}
@@ -368,13 +369,16 @@ function initializePortfolioWorkspace() {
         button.title = label; button.setAttribute('aria-label',label); button.classList.add('workspace-icon');
     }
     document.getElementById('loadPortfolioBtn').textContent = 'Cargar tickers Yahoo y analizar';
+    }else{
+        const analyze=document.getElementById('analyzePortfolioBtn');analyze.textContent='Recalcular cartera';individualSetup.append(analyze);document.getElementById('portfolioBuilder').remove();
+    }
     const upload = document.getElementById('fundUniverseFileInput').closest('.mt-6'); data.append(upload);
     upload.querySelector('h3').textContent='Archivos de análisis';
     const settings = document.createElement('div'); settings.className = 'workspace-settings'; settings.dataset.workspaceOnly = 'individual';
     settings.innerHTML = `<label>Rebalanceo<select id="portfolioRebalance"><option value="period">Cada observacion (pesos constantes)</option><option value="monthly">Mensual</option><option value="quarterly">Trimestral</option><option value="annual">Anual</option><option value="hold">Comprar y mantener</option></select></label><label>Coste por volumen negociado (pb)<input id="portfolioCostBps" type="number" min="0" max="1000" value="0"></label><label>Tipo libre de riesgo anual (%)<input id="portfolioRiskFree" type="number" min="-99" step="0.1" value="0"></label><label>Moneda base<select id="portfolioBaseCurrency"><option>EUR</option><option>USD</option><option>GBP</option></select></label><label><input id="portfolioPricesInBase" type="checkbox" checked> Historicos propios ya expresados en moneda base</label>`;
     individualSetup.prepend(settings);
     const help = document.createElement('footer'); help.className = 'workspace-calculation-help'; help.dataset.workspaceOnly = 'individual';
-    help.innerHTML = '<h3>Hipotesis del analisis</h3><dl><dt>Rebalanceo</dt><dd>Define cuando se recuperan los pesos objetivo: en cada observacion, al cambiar de mes, trimestre o año, o nunca (comprar y mantener, dejando evolucionar los pesos).</dd><dt>Coste por volumen negociado</dt><dd>Coste aplicado a las compras y ventas de cada rebalanceo. 10 puntos basicos equivalen a 0,10% del importe negociado, no de toda la cartera. No incluye impuestos ni la inversion inicial.</dd><dt>Tipo libre de riesgo</dt><dd>Rentabilidad anual de referencia utilizada para calcular el Sharpe. Se convierte a la frecuencia de los datos; no modifica la evolucion del patrimonio.</dd><dt>Moneda base</dt><dd>Divisa en la que se construye la cartera. Los historicos Yahoo en otra divisa se convierten cuando hay datos de cambio disponibles.</dd><dt>Historicos propios</dt><dd>Marca esta casilla solo si los precios importados ya estan expresados en la moneda base. Evita convertirlos otra vez. No debe marcarse para omitir una conversion que falta.</dd></dl><p>Si cambias rebalanceo, costes, moneda o tratamiento de historicos, vuelve a cargar la cartera o importar el Excel para recalcularla.</p>';
+    help.innerHTML = '<h3>Hipotesis del analisis</h3><dl><dt>Rebalanceo</dt><dd>Define cuando se recuperan los pesos objetivo: en cada observacion, al cambiar de mes, trimestre o año, o nunca (comprar y mantener, dejando evolucionar los pesos).</dd><dt>Coste por volumen negociado</dt><dd>Coste aplicado a las compras y ventas de cada rebalanceo. 10 puntos basicos equivalen a 0,10% del importe negociado, no de toda la cartera. No incluye impuestos ni la inversion inicial.</dd><dt>Tipo libre de riesgo</dt><dd>Rentabilidad anual de referencia utilizada para calcular el Sharpe. Se convierte a la frecuencia de los datos; no modifica la evolucion del patrimonio.</dd><dt>Moneda base</dt><dd>Divisa en la que se construye la cartera. Los históricos del Excel deben estar expresados en la moneda base declarada.</dd><dt>Historicos propios</dt><dd>Marca esta casilla solo si los precios importados ya estan expresados en la moneda base. Evita convertirlos otra vez. No debe marcarse para omitir una conversion que falta.</dd></dl><p>Si cambias rebalanceo, costes, moneda o tratamiento de historicos, vuelve a cargar la cartera o importar el Excel para recalcularla.</p>';
     root.append(help);
     ['portfolioRebalance','portfolioCostBps','portfolioRiskFree','portfolioBaseCurrency','portfolioPricesInBase'].forEach((id,i) => {
         const description = help.querySelectorAll('dd')[i]; description.id = `${id}-help`; document.getElementById(id).setAttribute('aria-describedby',description.id);
@@ -383,7 +387,7 @@ function initializePortfolioWorkspace() {
     unit.dataset.workspaceOnly = 'data';
     const oldNav = document.getElementById('portfolioSubtab-main').parentElement; oldNav.hidden = true;
     const tools = { main:'Evolucion y riesgo', scoring:'Scoring', assets:'Distribucion', funds:'Comparativa fondos', yahoo:'Cartera Yahoo', aggregate:'Posiciones', massive:'Comparador masivo' };
-    document.getElementById('workspaceTools').innerHTML = Object.entries(tools).map(([key,label]) => `<button data-workspace-tool="${key}">${label}</button>`).join('');
+    document.getElementById('workspaceTools').innerHTML = Object.entries(tools).filter(([key])=>!window.APP_EXCEL_ONLY||key!=='yahoo').map(([key,label]) => `<button data-workspace-tool="${key}">${label}</button>`).join('');
     for (const id of ['portfolioReportPreview','managerReportPreview']) {
         const target = document.getElementById(id); document.getElementById(id === 'portfolioReportPreview' ? 'workspaceIndividualReports' : 'workspaceManagerReports').append(target.parentElement);
     }

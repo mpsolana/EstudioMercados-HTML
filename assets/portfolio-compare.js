@@ -71,6 +71,7 @@ const PortfolioCompare=(()=>{
     }
     function addYahooModel(entries,name){const index=nextSlot();const used=new Set(state.sources.filter(Boolean).map(source=>source.name));let label=name,ordinal=2;while(used.has(label))label=`${name} ${ordinal++}`;state.sources[index]={name:label,entries,series:{},source:'Yahoo Finance',yahoo:true};state.result=null;renderSources();panel.querySelector('#portfolioCompareStatus').textContent=`${label} añadida. Sus históricos se cargarán al comparar.`;}
     async function resolveYahoo(models,status){
+        if(window.APP_EXCEL_ONLY){if(models.some(model=>model.yahoo))throw Error('Carga una cartera Excel para realizar esta comparativa.');return;}
         const end=new Date(),start=new Date(end);start.setUTCFullYear(start.getUTCFullYear()-12);
         const tickers=[...new Set(models.filter(model=>model.yahoo).flatMap(model=>model.entries.map(entry=>entry.ticker)))];
         for(let i=0;i<tickers.length;i++){
@@ -110,6 +111,7 @@ const PortfolioCompare=(()=>{
         panel.querySelector('#portfolioCompareClones').addEventListener('click',event=>{const button=event.target.closest('[data-clone-remove]');if(!button)return;state.clones.splice(Number(button.dataset.cloneRemove),1);renderClones();panel.querySelector('#portfolioCompareCloneAdd').disabled=false;});
         panel.querySelector('#portfolioCompareRun').addEventListener('click',compare);
         for(const id of ['portfolioCompareRange','portfolioCompareRiskFree','portfolioCompareBenchmark'])panel.querySelector(`#${id}`).addEventListener('change',()=>{if(state.result)compare();});
+        if(window.APP_EXCEL_ONLY)panel.querySelector('.portfolio-compare-yahoo')?.remove();
         renderSources();
     }
     return {init,state,parseWorkbook,compare};
