@@ -61,6 +61,7 @@ const assert=require('node:assert/strict'),path=require('node:path'),{pathToFile
     if(mode==='GDC')GdcModel.loadWorkbook(book,'GDC.xlsx');else{XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([['Tipo','Fecha'],['GICI','2026-12-03']]),'Tipo Modelo');GdcModel.switchMode('GICI');GdcModel.loadPriorWorkbook(book);}
     const model=GdcModel.state.models[0];for(const row of model.rows){row.currentPositions=[{isin:'ES0000000001',share:60},{isin:'ES0000000002',share:40}];row.proposedPositions=[{isin:'ES0000000003',share:30},{isin:'ES0000000004',share:70}];row.keepCurrent=false;}
     GdcModel.state.committeeDate='2026-12-18';GdcModel.state.fundNames={'ES0000000003':'Nombre del gestor'};GdcModel.state.views={'rf eur':{view:'OW',comment:'Racional del gestor'}};GdcModel.state.expected={TEST:{returnPct:4.5,riskPct:6}};GdcModel.state.rfMetrics={'F:ES0000000003':{duration:2.5,ytm:4.2}};
+    const records=[3,4,6].map(n=>({isin:'ES000000000'+n,name:'Fondo sin indicador '+n,category:'Bonos',currency:'EUR',ter:NaN,score:NaN}));fundUniverseState={records,isinIndex:new Map(records.map(row=>[row.isin,row])),quartiles:buildFundQuartiles(records)};
     GdcModel.render();await bindFile(mode.toLowerCase(),mode+'.xlsx',new Uint8Array(XLSX.write(book,{type:'array',bookType:'xlsx'})));
     SharedData.state.loaded[mode.toLowerCase()].source='directory-'+mode;
     SharedData.state.sources.set('directory-'+mode,{name:'BBDD de prueba',handle:{getFileHandle:async name=>{if(name!==mode+'.xlsx')throw Error('Destino equivocado');return memoryFiles[mode.toLowerCase()].handle;}}});
@@ -103,6 +104,17 @@ const assert=require('node:assert/strict'),path=require('node:path'),{pathToFile
    await page.locator('#gdcUpdateSource').click();await page.waitForFunction(role=>['unchanged','success','error'].includes(SharedData.state.saveResults[role]?.status)&&!SharedData.state.busy,mode.toLowerCase());
    assert.equal(await page.evaluate(role=>SharedData.state.saveResults[role].status,mode.toLowerCase()),'unchanged',JSON.stringify(await page.evaluate(()=>window.lastPatchEdits)));
    assert.match(await page.locator('#gdcSourceSaveStatus').innerText(),/Sin cambios/);
+   // Missing external TER/quality stays blank, not NaN, while a genuine invalid input has a direct fix.
+   assert.equal(await page.evaluate(role=>{const book=XLSX.read(memoryFiles[role].bytes(),{type:'array'});return Object.values(book.Sheets.Prudente).filter(cell=>cell&&cell.t==='n'&&!Number.isFinite(cell.v)).length;},mode.toLowerCase()),0);
+   await page.locator('[data-gdc-portfolio-weight="0"]').fill('101');await page.locator('#gdcUpdateSource').click();
+   assert.match(await page.locator('#gdcSourceSaveStatus').innerText(),/Prudente/);assert.match(await page.locator('#gdcSourceSaveStatus').innerText(),/Peso de cartera RF EUR/);
+   await page.getByRole('button',{name:'Ir al campo que debes corregir',exact:true}).click();assert.equal(await page.locator('[data-gdc-portfolio-weight="0"]').evaluate(el=>document.activeElement===el),true);
+   await page.locator('[data-gdc-portfolio-weight="0"]').fill('73');await page.locator('#gdcUpdateSource').click();await page.waitForFunction(role=>SharedData.state.saveResults[role]?.status==='unchanged',mode.toLowerCase());
+   const diagnostic=await page.evaluate(role=>{
+    const bytes=memoryFiles[role].bytes(),original=XLSX.read(bytes,{type:'array',cellNF:true}),updated=GdcModel.exportExcel({returnWorkbook:true,includeHistory:false}),sheet=updated.Sheets.Prudente,grid=XLSX.utils.sheet_to_json(sheet,{header:1}),header=grid.findIndex(row=>row[0]==='Categoria GDC'),cell=XLSX.utils.encode_cell({r:header+1,c:5});sheet[cell]={t:'n',v:NaN};
+    try{WorkbookSourcePatch.patch(bytes,original,updated,[{name:'Prudente',replaceRows:true}]);return null;}catch(error){return {message:error.message,details:error.details,cell};}
+   },mode.toLowerCase());
+   assert.equal(diagnostic.details.cell,diagnostic.cell);assert.equal(diagnostic.details.category,'RF EUR');assert.match(diagnostic.details.field,/Cartera/);assert.match(diagnostic.details.action,/Prudente/);
   }
   assert.deepEqual(errors,[]);assert.deepEqual(requests,[]);
   console.log('V5: unified pending saves, TER repeat saves, new sheets, validation and complete GDC/GICI edits round-trip verified; no network.');

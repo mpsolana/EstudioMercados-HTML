@@ -36,6 +36,8 @@ El resultado del guardado permanece en pantalla con el archivo, las hojas modifi
 
 GDC/GICI muestran una confirmación persistente junto a **Actualizar archivo de origen**, separada del diagnóstico: **Guardado con éxito** solo tras releer y comprobar los bytes escritos; **Sin cambios** cuando no hubo escritura; o un aviso con la causa del fallo (permisos, origen cambiado, archivo bloqueado, OneDrive no disponible, etc.). Se indican el archivo, la carpeta vinculada cuando está disponible y la hora. Los cambios posteriores al último guardado se señalan como pendientes. Esta comprobación acredita la copia local; el estado remoto de SharePoint depende de OneDrive.
 
+Los TER y puntuaciones que falten en el universo se exportan vacíos, sin convertirse en cero ni bloquear el guardado con `NaN`. Los números inválidos en campos editables siguen impidiendo la escritura. El aviso identifica perfil, categoría, campo y celda Excel cuando procede, explica cómo corregirlo y ofrece **Ir al campo que debes corregir** para los controles de pantalla. Ese botón recupera el perfil afectado antes de enfocar el campo.
+
 Al vincular o cargar un Excel idéntico desde otra carpeta se actualiza también su destino de guardado, aunque se omita el recálculo. Antes de escribir se recupera la entrada actual del archivo en la carpeta vinculada, por si OneDrive la ha sustituido. Los borrados de ISIN se reconocen como celdas vacías y no provocan reescrituras en guardados posteriores sin cambios.
 
 Al guardar se mantienen las unidades originales de las exposiciones EUR/USD/Otros, tanto en fracciones como en puntos porcentuales o celdas con formato %. Cambiar solo la clasificación conserva los datos parciales preexistentes y sus fórmulas. Si editas las exposiciones, completa las tres y haz que sumen 1 o 100; también puedes dejarlas vacías para indicar datos desconocidos.
@@ -59,6 +61,10 @@ Se validan los formatos antes de iniciar la carga. Si falla un importador, se mu
 ## Alcance de esta entrega
 
 La edición local incluye las bibliotecas en el paquete y bloquea las conexiones de red desde la aplicación mediante CSP y guardas adicionales. Las consultas de mercado, Yahoo, FIGI y actualizaciones web no están disponibles: usa precios importados y tipos de cambio manuales. Los exportadores siguen trabajando localmente. Esto no controla el propio navegador, sus extensiones, el equipo, OneDrive ni las políticas de la empresa.
+
+El flujo de GitHub/Vercel sigue utilizando `index.html`, con las API de datos públicos. `local.html` es otra entrada y no se publica desde Git. La rama incluye las mejoras de main de fecha opcional común para las matrices de Mercados y de barras/rangos frente a peers en Comparativa de universo. No se ha habilitado red en la entrada que lee las BBDD confidenciales.
+
+Para combinar actualización automática de cotizaciones y datos privados, la separación propuesta es un recolector sin acceso a las BBDD que obtenga un catálogo público predefinido y entregue solo precios a la aplicación privada. El componente privado no debe remitir posiciones, cuentas, ficheros, parámetros libres de consulta ni selecciones de activos al recolector. Los precios pueden entrar mediante un archivo validado; automatizarlo requiere un componente local separado. No basta añadir una API o permitir un dominio en CSP a la misma página que lee los archivos. Este diseño no está implementado en esta entrega y no constituye una garantía de riesgo cero ni una aprobación de seguridad corporativa.
 
 La aplicación no guarda las nuevas fuentes en localStorage o en una base de datos del navegador. Las ediciones siguen en memoria hasta pulsar Guardar o descargar una copia; el guardado explícito modifica el archivo de origen autorizado. No hay edición simultánea transaccional, publicación de propuestas o un servicio central de versiones oficiales.
 

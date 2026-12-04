@@ -165,7 +165,7 @@ const SharedData=(()=>{
    state.saveResults[role]={status:changed?'success':'unchanged',message,at:Date.now(),file:state.loaded[role]?.name,verified:changed,...(['gdc','gici'].includes(role)?{signature:GdcModel.sourceSignature()}: {})};return message;
   }catch(error){
    const reasons={NotAllowedError:'El navegador no ha concedido escritura. Revisa el permiso del archivo o carpeta.',NoModificationAllowedError:'El archivo no admite escritura; puede estar abierto o bloqueado en Excel.',NotFoundError:'No se encuentra el origen vinculado. Puede haberse movido o cambiado de nombre.',NotReadableError:'No se puede leer el origen. Comprueba que OneDrive lo tenga descargado y disponible.',AbortError:'Operación cancelada. No se ha confirmado ningún guardado.'};
-   const message=reasons[error.name]||error.message;state.saveResults[role]={status:error.name==='AbortError'?'cancelled':'error',message,at:Date.now(),file:state.loaded[role]?.name};
+   const message=reasons[error.name]||error.message;state.saveResults[role]={status:error.name==='AbortError'?'cancelled':'error',message,details:error.details,at:Date.now(),file:state.loaded[role]?.name};
    if(message!==error.message){const mapped=new Error(message);mapped.name=error.name;throw mapped;}throw error;
   }finally{if(typeof GdcModel!=='undefined')GdcModel.renderSaveStatus();}
  }

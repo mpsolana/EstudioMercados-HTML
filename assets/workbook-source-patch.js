@@ -40,10 +40,16 @@ const WorkbookSourcePatch=(()=>{
    const sourceKeys=(spec.keys||[]).map(name=>existingHeaders.findIndex(value=>key(value)===key(name))),targetKeys=(spec.keys||[]).map(name=>headers.findIndex(value=>key(value)===key(name)));
    if(spec.keys&&sourceSheet&&(sourceKeys.some(i=>i<0)||targetKeys.some(i=>i<0)))throw Error(`La estructura de ${spec.name} ha cambiado: no se encuentra su identificador de fila.`);
    const rowLookup=new Map();if(spec.keys&&sourceSheet)originalGrid.slice(1).forEach((row,i)=>{const id=rowKey(row,sourceKeys);if(rowLookup.has(id)&&id.replaceAll('|',''))throw Error(`Hay identificadores duplicados en ${spec.name}. Revisa la BBDD antes de guardar.`);rowLookup.set(id,i+1);});
-   const write=(r,c,value,header,keep=false)=>{
+   const write=(r,c,value,header,keep=false,sourceRow=null)=>{
     if(keep)return;
     const address=XLSX.utils.encode_cell({r,c}),old=cells.get(address),prior=sourceSheet?.[address];
-    if(typeof value==='number'&&!Number.isFinite(value))throw Error(`Valor numérico no válido en ${spec.name}.`);
+    if(typeof value==='number'&&!Number.isFinite(value)){
+     const targetColumn=columns.indexOf(c),context=sourceRow||grid[r]||[],section=grid.slice(0,Math.min(r+1,grid.length)).reverse().find(row=>row.some(value=>/^(Categoria GDC|ISIN|Modelo|Perfil|Tipo|Parametro)$/i.test(String(value||'')))&&typeof row[targetColumn]==='string'&&row[targetColumn]);
+     const field=String(header||section?.[targetColumn]||context[0]||`Columna ${XLSX.utils.encode_cell({r:0,c}).replace(/\d/g,'')}`),category=String(context[headers.findIndex(value=>key(value)==='categoria gdc')]||context[0]||''),profile=String(context[headers.findIndex(value=>key(value)==='modelo')]||spec.name);
+     const action=spec.name==='Carteras Modelo'||/peso benchmark|^benchmark \(%\)/i.test(field)?`Es un peso del benchmark importado: corrige el número en el Excel de origen, hoja «Carteras Modelo», fila «${category}», y recarga ese comité. No hace falta modificar YTM ni duración.`:/peso|cartera \(%\)|desviacion/i.test(field)?`Selecciona el perfil «${profile}» y revisa el peso de «${category}» en GDC/GICI. Introduce un número entre 0 y 100; los pesos dentro de una categoría deben sumar 100.`:/TER|score|calidad/i.test(field)?'Completa o corrige el indicador del ISIN en Categorización (TER en Fondos Santalucia; calidad en Universo). Un indicador no disponible debe quedar vacío, nunca como NaN o infinito.':`Revisa «${field}» de «${category}». Introduce un número válido o deja vacío solo si el campo admite datos desconocidos.`;
+     const error=new Error(`No se puede guardar la hoja «${spec.name}», celda ${address}, campo «${field}»${category?`, fila «${category}»`:''}: el valor es ${Number.isNaN(value)?'no disponible (NaN)':'infinito'}. ${action}`);
+     error.code='INVALID_WORKBOOK_NUMBER';error.details={sheet:spec.name,cell:address,field,category,profile,action};throw error;
+    }
     const format=String(prior?.z||columnFormats.get(c)||'').replace(/"[^"]*"/g,'');
     if(typeof value==='number'&&((spec.percentPoints||[]).some(name=>key(name)===key(header))&&/(^|[^\\])%/.test(format)||(spec.fractionColumns||[]).some(name=>key(name)===key(header))))value/=100;
     if(old&&nodes(old,'f').length&&key(header)===key('eur+usd'))return;
@@ -63,7 +69,7 @@ const WorkbookSourcePatch=(()=>{
     if(!old){const after=[...row.children].filter(item=>item.localName==='c').find(item=>XLSX.utils.decode_cell(item.getAttribute('r')).c>c);row.insertBefore(cell,after||null);cells.set(address,cell);}changes++;edits.push({sheet:sheet?.getAttribute('name')||spec.name,address,value:value===null||value===undefined||value===''?null:typeof value==='number'?value:String(value)});
    };
    let lastRow=Math.max(0,originalGrid.length-1);const visited=new Set();
-   grid.forEach((row,index)=>{const dest=index===0?0:spec.keys&&sourceSheet?(rowLookup.get(rowKey(row,targetKeys))??++lastRow):index;visited.add(dest);headers.forEach((header,col)=>{if(index===0&&spec.keys&&sourceSheet&&columns[col]<existingHeaders.length)return;write(dest,columns[col],row[col]??null,header,generated[XLSX.utils.encode_cell({r:index,c:col})]?._sourceKeep);});});
+   grid.forEach((row,index)=>{const dest=index===0?0:spec.keys&&sourceSheet?(rowLookup.get(rowKey(row,targetKeys))??++lastRow):index;visited.add(dest);headers.forEach((header,col)=>{if(index===0&&spec.keys&&sourceSheet&&columns[col]<existingHeaders.length)return;write(dest,columns[col],row[col]??null,header,generated[XLSX.utils.encode_cell({r:index,c:col})]?._sourceKeep,row);});});
    if(spec.replaceRows)for(let row=1;row<originalGrid.length;row++)if(!visited.has(row))headers.forEach((header,col)=>write(row,columns[col],null,header));
    const dimension=nodes(doc,'dimension')[0];if(dimension){const addresses=[...cells.keys()].map(address=>XLSX.utils.decode_cell(address));dimension.setAttribute('ref',`A1:${XLSX.utils.encode_cell({r:Math.max(0,...addresses.map(cell=>cell.r)),c:Math.max(0,...addresses.map(cell=>cell.c))})}`);}
    const endRow=Math.max(1,...rows.keys())-1;

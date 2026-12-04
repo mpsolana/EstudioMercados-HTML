@@ -37,6 +37,10 @@
     <script src="assets/fund-selector.js"></script>
     <script src="assets/report-design.js"></script>
     <script src="assets/initial-analysis.js"></script>
+    <script src="assets/comparison-extensions-core.js"></script>
+    <script defer src="assets/universe-comparison-charts.js"></script>
+    <script defer src="assets/market-matrix-date.js"></script>
+    <link rel="stylesheet" href="assets/comparison-extensions.css">
     <script src="assets/vendor/portfolio-allocation-0.0.11.min.js"></script>
     <script src="assets/efficient-frontier-core.js"></script>
     <script src="assets/efficient-frontier-view.js"></script>
@@ -3304,6 +3308,7 @@
 
             function renderFundUniverseMetricComparison() {
                 populateFundUniverseCompareControls();
+                UniverseComparisonCharts.render();
                 const status = document.getElementById('fundUniverseCompareStatus'), head = document.getElementById('fundUniverseCompareHead'), body = document.getElementById('fundUniverseCompareBody'), chart = document.getElementById('fundUniverseCompareChart');
                 if (!fundUniverseState?.records?.length) { if (status) status.textContent = 'Carga primero el universo/ranking interno desde Scoring de Cartera.'; if (chart) chart.innerHTML = '<div class="text-sm text-slate-400 text-center py-16">Sin universo cargado.</div>'; if (head) head.innerHTML = ''; if (body) body.innerHTML = ''; return; }
                 const origin = resolveFundUniverseInput(document.getElementById('fundUniverseCompareOriginInput')?.value);
@@ -12143,6 +12148,8 @@
                 else if (sectionType === 'assets') config = { list: assetClasses, tableId: 'assetsTableBody', footId: 'assetsTableFoot', skipHeatmap: false };
                 else if (sectionType === 'currencies') config = { list: currencyObjects, tableId: 'currenciesTableBody', footId: 'currenciesTableFoot', skipHeatmap: true };
                 const today = new Date();
+                const customDate = MarketMatrixDate.selected();
+                MarketMatrixDate.headers(config.tableId, customDate);
                 const milestones = { daily: 1, week: 5, month: 21, threeM: 63, oneY: 252, threeY: 756, fiveY: 1260, tenY: 2520 };
 
                 const rows = [];
@@ -12195,6 +12202,7 @@
 
                     Object.keys(winners).forEach(k => { if (stats[k] > 0) winners[k]++; });
                     rows.push({ n: m.n, s: m.s, f: m.f, ...stats });
+                    if(customDate)rows[rows.length-1].sinceDate=ComparisonExtensionsCore.sinceDate(d,customDate);
                 });
 
                 const renderCell = (v, isPct = true, isBold = false) => {
@@ -12212,6 +12220,7 @@
                     ${renderCell(r.threeM)}
                     ${renderCell(r.ytd, true, true)}
                     ${renderCell(r.oneY, true, false)}
+                    ${customDate?MarketMatrixDate.cell(r.sinceDate):''}
                     ${renderCell(r.threeY)}
                     ${renderCell(r.fiveY)}
                     ${renderCell(r.tenY)}
@@ -12235,17 +12244,17 @@
                     <td class="px-3 py-2" title="Sobre ${validCount('threeM')}">${fmtPct(winPct('threeM'))}</td>
                     <td class="px-3 py-2 bg-yellow-50" title="Sobre ${validCount('ytd')}">${fmtPct(winPct('ytd'))}</td>
                     <td class="px-3 py-2 border-r" title="Sobre ${validCount('oneY')}">${fmtPct(winPct('oneY'))}</td>
+                    ${customDate?`<td class="px-3 py-2 border-r" data-market-date-footer title="Sobre ${rows.filter(r=>Number.isFinite(r.sinceDate.value)).length} activos con datos">${rows.some(r=>Number.isFinite(r.sinceDate.value))?fmtPct(rows.filter(r=>r.sinceDate.value>0).length/rows.filter(r=>Number.isFinite(r.sinceDate.value)).length):'—'}</td>`:''}
                     <td class="px-3 py-2" title="Sobre ${validCount('threeY')}">${fmtPct(winPct('threeY'))}</td>
                     <td class="px-3 py-2" title="Sobre ${validCount('fiveY')}">${fmtPct(winPct('fiveY'))}</td>
                     <td class="px-3 py-2 border-r" title="Sobre ${validCount('tenY')}">${fmtPct(winPct('tenY'))}</td>
-                    <td class="px-3 py-2" colspan="5">Mercado: Amplitud & Riesgo</td>
                     <td class="px-3 py-2" colspan="5">Mercado: Amplitud & Riesgo</td>
                 </tr>
             `;
 
                 // Make headers sortable dynamically
                 const thead = document.getElementById(config.tableId).parentElement.querySelector('thead tr:last-child');
-                if (thead && !thead.dataset.sortable) {
+                if (thead) {
                     Array.from(thead.children).forEach((th, idx) => {
                         th.classList.add('cursor-pointer', 'hover:bg-gray-200', 'transition-colors');
                         th.title = 'Click para ordenar';
@@ -12271,6 +12280,11 @@
                     const aCell = a.cells[columnIdx];
                     const bCell = b.cells[columnIdx];
                     if (!aCell || !bCell) return 0;
+                    if(aCell.hasAttribute('data-market-date-value')){
+                        const av=aCell.dataset.sortValue,bv=bCell.dataset.sortValue;
+                        if(av===''||bv==='')return av===bv?0:av===''?1:-1;
+                        return asc?Number(av)-Number(bv):Number(bv)-Number(av);
+                    }
                     let aCol = aCell.innerText.replace(/%/g, '').trim();
                     let bCol = bCell.innerText.replace(/%/g, '').trim();
                     if (isNumeric) {
