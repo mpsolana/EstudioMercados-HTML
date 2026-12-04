@@ -4,6 +4,7 @@
  const local=location.protocol==='file:'||(['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&['http:','https:'].includes(location.protocol));
  window.APP_CONFIDENTIAL=local;
  window.APP_OFFLINE_ENTRY=true;
+ window.APP_EDITION='local';
  const blocked=()=>new Error('Edición local: acceso a red desactivado. Utiliza datos importados y tipos de cambio manuales.');
  // CSP is the primary boundary. These guards also give callers a useful error.
  window.fetch=()=>Promise.reject(blocked());

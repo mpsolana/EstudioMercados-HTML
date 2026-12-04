@@ -1,0 +1,11 @@
+const fs=require('node:fs'),path=require('node:path'),{execFileSync}=require('node:child_process');
+const root=path.resolve(__dirname,'..'),output=path.join(root,'web-release');
+execFileSync(process.execPath,[path.join(__dirname,'build-web.cjs')],{stdio:'inherit'});
+fs.rmSync(output,{recursive:true,force:true});fs.mkdirSync(output,{recursive:true});
+fs.cpSync(path.join(root,'dist/web'),output,{recursive:true});
+fs.cpSync(path.join(root,'server'),path.join(output,'server'),{recursive:true});
+fs.cpSync(path.join(root,'api'),path.join(output,'api'),{recursive:true,filter:src=>path.basename(src)!=='openfigi.js'});
+fs.writeFileSync(path.join(output,'package.json'),JSON.stringify({name:'gp-app-mercados',version:'1.0.0',private:true,engines:{node:'>=20'}},null,2));
+fs.writeFileSync(path.join(output,'vercel.json'),JSON.stringify({framework:null},null,2));
+fs.writeFileSync(path.join(output,'LEEME.txt'),'GP APP Mercados\n\nProyecto web independiente para Vercel: publica esta carpeta completa, incluidas api y server. Los endpoints requieren Vercel; abrir index.html como archivo no activa las API. FRED_API_KEY puede configurarse en Vercel si el proveedor lo requiere. No contiene datos de clientes ni módulos privados. No cargues documentos confidenciales.\n\nDescarga los históricos públicos en JSON e impórtalos en GP APP Local. La fecha final de Yahoo es exclusiva.\n');
+console.log('Standalone public project prepared in web-release.');

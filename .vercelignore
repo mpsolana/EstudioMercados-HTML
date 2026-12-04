@@ -1,0 +1,16 @@
+local.html
+local-release
+web-release
+test-results
+tests
+docs
+.vs
+.vscode
+**/*.xlsx
+**/*.xls
+**/*.csv
+**/*.zip
+api/openfigi.js
+log.txt
+reflog.txt
+dbnomics_test.json
