@@ -8,6 +8,8 @@
     <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
     <script src="assets/finance-core.js"></script>
     <script src="assets/horizon-core.js"></script>
+    <script src="assets/asset-contribution-core.js"></script>
+    <script src="assets/asset-contribution-view.js"></script>
     <script src="assets/rolling-core.js"></script>
     <script src="assets/quality-core.js"></script>
     <script src="assets/analysis-core.js"></script>
@@ -1564,6 +1566,7 @@
                         </div>
                         <p class="text-xs text-slate-400 mt-3">Para 1 año o más se muestra rentabilidad anualizada, siguiendo la lógica del Excel de ejemplo. El cálculo usa ventanas móviles mensuales y los pesos normalizados.</p>
                     </div>
+                    <section id="assetAllocationContributions" class="bg-white rounded-xl border border-slate-200 shadow-sm p-5" aria-label="Métricas y contribuciones por activo"></section>
                     <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
                         <h4 class="font-bold text-slate-800 mb-3 border-l-4 border-indigo-500 pl-3">Evolucion de la asignacion</h4>
                         <div id="assetAllocationCumulativeChart" class="w-full h-[300px] border border-slate-100 rounded"></div>
@@ -4168,7 +4171,7 @@
                 loadedPortfolio=null;portfolioAnalysisPromise=null;assetAllocationState=null;
                 document.getElementById('analyzePortfolioBtn').disabled=true;
                 document.getElementById('portfolioStartDate').textContent='';
-                for(const id of ['assetAllocationWeights','assetAllocationStatsBody','fundComparePeriodBody','fundCompareMetricsBody','fundCompareAnnualBody'])document.getElementById(id)?.replaceChildren();
+                for(const id of ['assetAllocationWeights','assetAllocationStatsBody','assetAllocationContributions','fundComparePeriodBody','fundCompareMetricsBody','fundCompareAnnualBody'])document.getElementById(id)?.replaceChildren();
                 for(const id of ['portfolioChart','portfolioCompositionChart','portfolioCorrMatrixChart','portfolioRollingCorrChart','fundCompareChart','massiveFundCompareChart','assetAllocationScenarioChart','assetAllocationCumulativeChart']){
                     const element=document.getElementById(id);if(!element)continue;
                     if(window.Plotly&&element.data)Plotly.purge(element);
@@ -6815,6 +6818,11 @@
                 document.getElementById('assetAllocationHistory').innerText = `${history[0]} / ${history[history.length - 1]}`;
                 renderAssetAllocationStats(rows);
                 renderAssetAllocationCharts(rows, portfolioReturns);
+                const contributionDates=assetAllocationState.portfolioSeries?series.map(point=>point.date):(()=>{
+                    const ends=assetAllocationState.dates.map(key=>{const parts=String(key).match(/^(\d{4})-(\d{2})$/);return parts?new Date(Date.UTC(+parts[1],+parts[2],0)):new Date(key);});
+                    const first=ends[0],start=new Date(Date.UTC(first.getUTCFullYear(),first.getUTCMonth(),0));return [start,...ends];
+                })();
+                AssetContributionView.render('assetAllocationContributions',{keys,weights,returns:assetAllocationState.returns,dates:contributionDates,series,frequency,horizons,labels:assetAllocationState.labels,settings:assetAllocationState.portfolioSeries?assetAllocationState.calculationSettings:{rebalance:'period'}});
             }
 
             function calculateAssetAllocationHorizon(returns, months, label, threshold, thresholdDirection = 'lt',frequency='M',series=HorizonCore.fromReturns(returns)) {
@@ -7364,6 +7372,9 @@
                         items: [
                             { type: 'chart', id: 'assetAllocationScenarioChart', title: 'Rango max/media/min por plazo' },
                             { type: 'table', id: 'assetAllocationStatsBody', title: 'Escenarios por plazo' },
+                            { type: 'table', id: 'assetAllocationMetricsBody', title: 'Rentabilidad y riesgo por activo' },
+                            { type: 'table', id: 'assetAllocationContributionBody', title: 'Contribuciones al retorno medio y al riesgo' },
+                            { type: 'chart', id: 'assetAllocationRiskContributionChart', title: 'Peso frente a contribución al riesgo' },
                             { type: 'chart', id: 'barChart', title: 'Rangos de rentabilidad móvil' },
                             { type: 'chart', id: 'lineChart', title: 'Rentabilidad anualizada móvil' },
                             { type: 'chart', id: 'returnsChart', title: 'Retornos y bandas sigma' },
@@ -7427,6 +7438,9 @@
                     portfolioCorrMatrixChart: 'Correlaciones altas reducen la diversificación efectiva; correlaciones bajas o negativas mejoran la estabilidad de la cartera.',
                     portfolioRollingCorrChart: 'La correlación media entre activos no es constante. Subidas fuertes suelen indicar que la diversificación se deteriora en estrés.',
                     assetAllocationScenarioChart: 'Resume el rango histórico de resultados por plazo. Cuanto más alto sea el mínimo histórico, mayor robustez temporal muestra la asignación.',
+                    assetAllocationMetricsBody: 'Compara la rentabilidad histórica de cada activo con su volatilidad y su peor caída en la misma muestra de la cartera.',
+                    assetAllocationContributionBody: 'Descompone el retorno medio elegido y muestra qué activos explican la volatilidad y la peor caída de la cartera. Sus medidas individuales de riesgo no se suman.',
+                    assetAllocationRiskContributionChart: 'Un activo puede aportar más riesgo que su peso invertido. Las contribuciones negativas reflejan diversificación en la muestra observada.',
                     barChart: 'Compara ventanas de inversión y ayuda a estimar qué plazos han compensado mejor el riesgo asumido.',
                     lineChart: 'Detecta cambios de régimen en la rentabilidad anualizada móvil.',
                     returnsChart: 'Las bandas sigma sitúan los movimientos extremos frente al comportamiento medio de la serie.',
@@ -7453,6 +7467,9 @@
             function reportMethodForItem(id, title) {
                 if (id === 'portfolioChart') return 'Serie de cartera capitalizada, media móvil simple de 50 observaciones, benchmark opcional normalizado base 100 y RSI de 14 periodos en panel secundario.';
                 if (id.startsWith('forecast')) return 'Monte Carlo con log-retornos históricos de la cartera cargada, 10.000 simulaciones, horizonte de 15 años y capital inicial 1.000.';
+                if (id === 'assetAllocationMetricsBody') return 'Activos sobre el mismo histórico común. Medias de ventanas móviles, anualizadas desde 1 año; desviación típica muestral anualizada y máxima caída de cada activo. La volatilidad y las caídas individuales no son aditivas.';
+                if (id === 'assetAllocationRiskContributionChart') return 'Peso objetivo frente al porcentaje de volatilidad total explicado por cada componente: covarianza entre su aportación periódica y el retorno de la cartera, dividida por la varianza de la cartera. Se usa todo el histórico común, con pesos efectivos y costes del backtest; no depende del plazo elegido para el retorno.';
+                if (id === 'assetAllocationContributionBody') return document.querySelector('#assetAllocationContributions [data-attribution-summary]')?.textContent+' '+document.querySelector('#assetAllocationContributions [data-drawdown-note]')?.textContent+' Aportaciones al retorno enlazadas por capital y escaladas al retorno anualizado de cada ventana. Contribución a volatilidad por covarianza entre aportaciones periódicas y retorno de la cartera; costes separados. Aportaciones en pp; el riesgo utiliza todo el histórico común.';
                 if (id === 'assetAllocationStatsBody') return `Mismas ventanas y frecuencia que las rentabilidades móviles del backtest. Media aritmética de ventanas; anualizadas desde un año. Umbral ${assetAllocationThresholdText()}.`;
                 if (id === 'annualTableBody') return 'Agregación por años naturales a partir de la serie de cartera cargada.';
                 if (id === 'sigmaEventsTableBody') return 'Eventos detectados cuando el retorno queda fuera de las bandas de tres desviaciones típicas.';

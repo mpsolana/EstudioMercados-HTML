@@ -62,12 +62,13 @@
                 Math.floor((Number(date.slice(5, 7)) - 1) / 3) !== Math.floor((Number(prior.slice(5, 7)) - 1) / 3));
         });
     }
-    function portfolioPath(entries, dates, returns, settings = {}) {
+    function portfolioPath(entries, dates, returns, settings = {}, components = null) {
         const normalized = normalizeWeights(entries);
         if (normalized.some(e => !returns[e.ticker] || returns[e.ticker].length !== dates.length - 1 || !returns[e.ticker].every(r => Number.isFinite(r) && r > -1))) throw new Error('Historicos incompletos: no se calcula una rentabilidad para pesos sin datos.');
         const target = normalized.map(e => e.weight);
         const assetReturns = normalized.map(entry => returns[entry.ticker]);
         const schedule = settings.schedule || rebalanceSchedule(dates, settings.rebalance);
+        if(components){components.assets=Object.fromEntries(normalized.map(entry=>[entry.ticker,[]]));components.costs=[];}
         if (schedule.length !== dates.length - 1) throw new Error('Calendario de rebalanceo incompatible con las fechas.');
         let weights = target.slice();
         const path = [], growth = target.slice();
@@ -83,6 +84,7 @@
             const cost = turnover * Math.max(0, Number(settings.costBps) || 0) / 10000;
             if (cost >= 1) throw new Error('Coste de rebalanceo fuera de rango.');
             path.push(gross * (1 - cost) - 1);
+            if(components){normalized.forEach((entry,k)=>components.assets[entry.ticker].push(weights[k]*assetReturns[k][i]*(1-cost)));components.costs.push(-cost);}
             for (let k = 0; k < weights.length; k++) weights[k] = growth[k] / gross;
         }
         return path;

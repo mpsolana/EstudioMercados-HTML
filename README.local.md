@@ -60,6 +60,8 @@ La aplicación no guarda las nuevas fuentes en localStorage o en una base de dat
 
 ## Desarrollo y distribución
 
+En Análisis Cartera → Cartera individual → Diagnóstico → Distribución se muestran las métricas y contribuciones por activo. Las rentabilidades por plazo son medias de las mismas ventanas que la gráfica superior (anualizadas desde un año). La volatilidad es la desviación típica muestral anualizada de retornos simples; el drawdown individual se mide sobre el histórico común. El selector de contribuciones permite elegir el plazo: las aportaciones suman la media de cartera y respetan pesos efectivos, rebalanceos y costes. Los costes se muestran como un componente separado. La contribución a volatilidad se calcula por covarianza con la cartera, y puede ser negativa; utiliza todo el histórico común. La atribución de drawdown mide el P&L de cada componente entre el pico y el mínimo de la peor caída de cartera, no la suma de las caídas máximas individuales. Las nuevas tablas y el gráfico de peso/riesgo se incorporan al informe de cartera.
+
 Ejecuta `node scripts/package-local.cjs`. Genera `local-release` con una lista explícita de código, bibliotecas y documentación; no incorpora los Excel de origen. Distribuye esa carpeta completa. `local.html` y `local-release` son artefactos generados y no se versionan.
 
 Las dependencias tienen versiones fijadas, licencias y hashes SHA-256 en `assets/vendor/local/manifest.json`. La construcción comprueba esos hashes. `scripts/vendor-local.cjs` solo se ejecuta para actualizar dependencias públicas, nunca durante el uso ni con documentos de clientes.
