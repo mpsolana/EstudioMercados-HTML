@@ -101,7 +101,14 @@ const SharedData=(()=>{
  async function load(scope='all'){
   const selected=core.order.filter(role=>scope!=='control'||role==='control').map(role=>state.candidates.find(item=>item.role===role&&item.id===state.selection[role])).filter(Boolean);
   const chosen=selected.filter(item=>!core.sameVersion(item,state.loaded[item.role])),skipped=selected.length-chosen.length;
-  if(selected.length&&!chosen.length){announce('Todos los archivos elegidos ya están cargados con esta misma versión. No se repite el análisis.');return;}
+  // Equal contents can come from a different folder (e.g. Downloads -> corporate OneDrive).
+  // Refresh provenance and the handle even when no financial recalculation is needed.
+  try{for(const item of selected.filter(item=>core.sameVersion(item,state.loaded[item.role]))){
+   const loaded=state.loaded[item.role],source=state.sources.get(item.source),changed=loaded.id!==item.id||loaded.source!==item.source;
+   const handle=source?.handle?await source.handle.getFileHandle(item.file.name):changed?null:loaded.handle;
+   Object.assign(loaded,{id:item.id,source:item.source,name:item.file.name,handle});if(changed&&state.saveResults)delete state.saveResults[item.role];
+  }}catch(error){announce(`No se ha podido actualizar el vínculo del origen: ${readError(error)}`);return;}
+  if(selected.length&&!chosen.length){announce('Todos los archivos elegidos ya están cargados con esta misma versión. Vínculos de origen actualizados; no se repite el análisis.');renderScoringDataStatus();if(typeof GdcModel!=='undefined')GdcModel.renderSaveStatus();return;}
   if(!chosen.length){state.notice='Selecciona al menos un archivo reconocido.';render();return;}
   const eur=host.querySelector('#sharedMasterEur').checked;
   if(chosen.some(item=>item.role==='master')&&!eur){state.notice='Confirma la moneda EUR de los históricos del Maestro antes de cargarlo.';host.querySelector('[role=status]').textContent=state.notice;return;}
@@ -134,7 +141,7 @@ const SharedData=(()=>{
      if(item.role==='balances')await OverviewPanel.importBalances(item.file);
      if(item.role==='control')await OverviewPanel.importControl(item.file);
      });
-     const source=state.sources.get(item.source);state.loaded[item.role]={sha256:item.sha256,name:item.file.name,id:item.id,source:item.source,handle:source?.handle?await source.handle.getFileHandle(item.file.name):null,at:Date.now(),...(item.role==='categories'?{rfKeys:rfKeys(book)}:{})};completed++;
+     const source=state.sources.get(item.source);if(state.saveResults)delete state.saveResults[item.role];state.loaded[item.role]={sha256:item.sha256,name:item.file.name,id:item.id,source:item.source,handle:source?.handle?await source.handle.getFileHandle(item.file.name):null,at:Date.now(),...(item.role==='categories'?{rfKeys:rfKeys(book)}:{})};completed++;
     }catch(error){delete state.loaded[item.role];throw Error(`Carga incompleta: ${completed}/${staged.length} archivos aplicados. Falló ${core.roles[item.role]}. ${error.message} Revisa los datos antes de analizar.`);}finally{window.SharedWorkbookCache.delete(item.file);}
    }
    state.batch=`${stamp(Date.now())} · ${completed} archivos actualizados · ${(await digest(new TextEncoder().encode(core.order.filter(role=>state.loaded[role]).map(role=>role+':'+state.loaded[role].sha256).join('\n')))).slice(0,16)}`;
@@ -146,14 +153,29 @@ const SharedData=(()=>{
   renderScoringDataStatus();
  }
  async function register(role,file,book){
-  if(!file||state.busy)return;state.loaded[role]={sha256:await digest(await file.arrayBuffer()),name:file.name,id:'manual/'+file.name,source:'manual',handle:null,at:Date.now(),...(role==='categories'&&book?{rfKeys:rfKeys(book)}:{})};
+  if(!file||state.busy)return;if(state.saveResults)delete state.saveResults[role];state.loaded[role]={sha256:await digest(await file.arrayBuffer()),name:file.name,id:'manual/'+file.name,source:'manual',handle:null,at:Date.now(),...(role==='categories'&&book?{rfKeys:rfKeys(book)}:{})};
   renderScoringDataStatus();
  }
  async function save(role,build,specs){
+  state.saveResults||={};const before=state.loaded[role]?.sha256;
+  state.saveResults[role]={status:'saving',message:'Comprobando permisos y preparando el guardado…',at:Date.now()};
+  if(typeof GdcModel!=='undefined')GdcModel.renderSaveStatus();
+  try{
+   const message=await saveWorkbook(role,build,specs),changed=before!==state.loaded[role]?.sha256;
+   state.saveResults[role]={status:changed?'success':'unchanged',message,at:Date.now(),file:state.loaded[role]?.name,verified:changed,...(['gdc','gici'].includes(role)?{signature:GdcModel.sourceSignature()}: {})};return message;
+  }catch(error){
+   const reasons={NotAllowedError:'El navegador no ha concedido escritura. Revisa el permiso del archivo o carpeta.',NoModificationAllowedError:'El archivo no admite escritura; puede estar abierto o bloqueado en Excel.',NotFoundError:'No se encuentra el origen vinculado. Puede haberse movido o cambiado de nombre.',NotReadableError:'No se puede leer el origen. Comprueba que OneDrive lo tenga descargado y disponible.',AbortError:'Operación cancelada. No se ha confirmado ningún guardado.'};
+   const message=reasons[error.name]||error.message;state.saveResults[role]={status:error.name==='AbortError'?'cancelled':'error',message,at:Date.now(),file:state.loaded[role]?.name};
+   if(message!==error.message){const mapped=new Error(message);mapped.name=error.name;throw mapped;}throw error;
+  }finally{if(typeof GdcModel!=='undefined')GdcModel.renderSaveStatus();}
+ }
+ async function saveWorkbook(role,build,specs){
   if(!window.APP_CONFIDENTIAL)throw Error('El guardado en origen solo está disponible en local.html.');
   if(state.busy||PortfolioLoading.active)throw Error('Espera a que termine la operación actual.');
   const loaded=state.loaded[role];if(!loaded)throw Error(`Carga primero ${core.roles[role]} desde su Excel de origen.`);
   let handle=loaded.handle;
+  // OneDrive may replace the underlying file: resolve the current entry in the linked folder.
+  const directory=state.sources.get(loaded.source)?.handle;if(directory)handle=await directory.getFileHandle(loaded.name);
   // File selection and write permission happen in the user's Save click.
   if(!handle){if(!window.showOpenFilePicker)throw Error('Este navegador no permite sobrescribir el origen. Usa Chrome o Edge con una carpeta vinculada; puedes seguir descargando una copia.');[handle]=await window.showOpenFilePicker({multiple:false,types:[{description:'Excel de origen',accept:{'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':['.xlsx']}}]});}
   if(!/\.xlsx$/i.test(handle.name))throw Error('El guardado conserva archivos .xlsx. No se convierte ni sobrescribe un .xls.');
@@ -227,6 +249,7 @@ const SharedData=(()=>{
   },specs);for(const key of views)OverviewPanel.categorySaved(key,message);return message;
  }
  async function saveModel(){
+  GdcModel.commitPendingEditor();
   const mode=GdcModel.state.mode,specs=[],book=original=>{
    if(GdcModel.state.mode!==mode)throw Error('El tipo de cartera ha cambiado durante el guardado. Vuelve a pulsar Actualizar.');
    const result=GdcModel.exportExcel({returnWorkbook:true,includeHistory:false});if(!result)throw Error('No hay cartera modelo para guardar.');

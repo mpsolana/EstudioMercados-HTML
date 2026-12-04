@@ -47,7 +47,10 @@ const WorkbookSourcePatch=(()=>{
     const format=String(prior?.z||columnFormats.get(c)||'').replace(/"[^"]*"/g,'');
     if(typeof value==='number'&&((spec.percentPoints||[]).some(name=>key(name)===key(header))&&/(^|[^\\])%/.test(format)||(spec.fractionColumns||[]).some(name=>key(name)===key(header))))value/=100;
     if(old&&nodes(old,'f').length&&key(header)===key('eur+usd'))return;
-    if((value===null||value===undefined||value==='')&&!old)return;
+    const blank=value===null||value===undefined||value==='';
+    // Cleared OOXML cells retain styles but no value; they are already semantically blank.
+    // Rewriting them again caused false changes on every subsequent committee save.
+    if(blank&&(!old||!nodes(old,'f').length&&(prior?(prior.v===null||prior.v===undefined||prior.v===''):![...nodes(old,'v'),...nodes(old,'is')].some(node=>node.textContent!==''))))return;
     if(prior&&!prior.f&&Object.is(prior.v,value))return;
     let row=rows.get(r+1);if(!row){row=doc.createElementNS(ns,'row');row.setAttribute('r',String(r+1));const after=[...data.children].find(item=>Number(item.getAttribute('r'))>r+1);data.insertBefore(row,after||null);rows.set(r+1,row);}
     const cell=old||doc.createElementNS(ns,'c');cell.setAttribute('r',address);

@@ -22,6 +22,15 @@ test('individual statistics use the same common history and sample standard devi
  close(row.maxDrawdown,Core.drawdown(Horizon.fromReturns(data.returns.A)).value);
  for(const h of row.horizons)close(h.mean,Horizon.horizon(Horizon.fromReturns(data.returns.A),h.months,'M').meanAnn);
 });
+test('Sharpe uses periodic excess returns, an editable annual risk-free rate and the same common history',()=>{
+ const data=fixture(),rf=.025,result=Core.analyze({...data,riskFreeAnnual:rf});
+ close(result.rows[0].sharpe,Finance.sharpe(data.returns.A,'M',rf));
+ const path=data.series.slice(1).map((p,i)=>p.price/data.series[i].price-1);close(result.sharpe,Finance.sharpe(path,'M',rf));
+ assert.ok(Core.analyze({...data,riskFreeAnnual:.1}).sharpe<result.sharpe);
+ assert.ok(Number.isNaN(result.rows.find(row=>row.key==='__costs__').sharpe));
+ assert.throws(()=>Core.analyze({...data,riskFreeAnnual:-1}),/libre de riesgo/);
+ assert.ok(Number.isNaN(Finance.sharpe(Array(200).fill(.01),'M',rf)));
+});
 test('a diversifier may contribute negatively to risk without negative investment weights',()=>{
  const data=fixture({rebalance:'period'});data.returns.B=data.returns.A.map(value=>-value);
  const path=Finance.portfolioPath(data.keys.map(ticker=>({ticker,weight:data.weights[ticker]})),data.dates,data.returns,data.settings);let price=100;data.series=data.dates.map((date,i)=>({date,price:i?price*=1+path[i-1]:price}));

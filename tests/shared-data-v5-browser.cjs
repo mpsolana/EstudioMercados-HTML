@@ -62,12 +62,22 @@ const assert=require('node:assert/strict'),path=require('node:path'),{pathToFile
     const model=GdcModel.state.models[0];for(const row of model.rows){row.currentPositions=[{isin:'ES0000000001',share:60},{isin:'ES0000000002',share:40}];row.proposedPositions=[{isin:'ES0000000003',share:30},{isin:'ES0000000004',share:70}];row.keepCurrent=false;}
     GdcModel.state.committeeDate='2026-12-18';GdcModel.state.fundNames={'ES0000000003':'Nombre del gestor'};GdcModel.state.views={'rf eur':{view:'OW',comment:'Racional del gestor'}};GdcModel.state.expected={TEST:{returnPct:4.5,riskPct:6}};GdcModel.state.rfMetrics={'F:ES0000000003':{duration:2.5,ytm:4.2}};
     GdcModel.render();await bindFile(mode.toLowerCase(),mode+'.xlsx',new Uint8Array(XLSX.write(book,{type:'array',bookType:'xlsx'})));
+    SharedData.state.loaded[mode.toLowerCase()].source='directory-'+mode;
+    SharedData.state.sources.set('directory-'+mode,{name:'BBDD de prueba',handle:{getFileHandle:async name=>{if(name!==mode+'.xlsx')throw Error('Destino equivocado');return memoryFiles[mode.toLowerCase()].handle;}}});
+    SharedData.state.loaded[mode.toLowerCase()].handle={getFile:async()=>{throw new DOMException('Replaced by OneDrive','NotFoundError');}};
     switchSection('cartera');PortfolioWorkspace.scope='model';portfolioWorkflowRefresh();
    },mode);
    assert.equal(await page.locator('#gdcModels').isVisible(),false);assert.equal(await page.locator('#gdcPriorFile').locator('..').isVisible(),false);
    // Direct Update after leaving a current-position or weight editor must include that last edit.
    await page.locator('[data-gdc-current="0"]').fill('ES0000000001\nES0000000005');await page.locator('#gdcUpdateSource').click();
    await page.waitForFunction(role=>memoryFiles[role].writes===1&&!SharedData.state.busy,mode.toLowerCase());
+   // Linking an identical workbook in a new folder must rebind the destination without reloading data.
+   await page.evaluate(async mode=>{
+    const role=mode.toLowerCase(),source='relinked-'+mode;
+    await SharedData.scan(source,[await memoryFiles[role].handle.getFile()]);SharedData.state.sources.set(source,{name:'BBDD de origen actualizada',handle:{getFileHandle:async()=>memoryFiles[role].handle}});
+    const original=GdcModel.loadPriorWorkbook;GdcModel.loadPriorWorkbook=()=>{throw Error('No debe recalcularse un archivo idéntico');};try{await SharedData.load();}finally{GdcModel.loadPriorWorkbook=original;}
+   },mode);
+   assert.equal(await page.evaluate(role=>SharedData.state.loaded[role].source,mode.toLowerCase()),'relinked-'+mode);
    await page.locator('[data-gdc-portfolio-weight="0"]').fill('72');await page.locator('#gdcUpdateSource').click();
    await page.waitForFunction(role=>memoryFiles[role].writes===2&&!SharedData.state.busy,mode.toLowerCase());
    await page.locator('[data-gdc-weight="0:0"]').fill('35');await page.locator('#gdcUpdateSource').click();
@@ -79,6 +89,20 @@ const assert=require('node:assert/strict'),path=require('node:path'),{pathToFile
    const after=await page.evaluate(mode=>{const book=XLSX.read(memoryFiles[mode.toLowerCase()].bytes(),{type:'array',cellNF:true});if(mode==='GDC')GdcModel.loadWorkbook(book,'GDC.xlsx');else GdcModel.loadPriorWorkbook(book);return {models:JSON.parse(JSON.stringify(GdcModel.state.models)),names:GdcModel.state.fundNames,views:GdcModel.state.views,rf:GdcModel.state.rfMetrics,date:GdcModel.state.committeeDate};},mode);
    const relevant=models=>models.map(model=>({profile:model.profile,rows:model.rows.map(row=>({generic:row.generic,assetType:row.assetType,portfolioWeight:row.portfolioWeight,current:row.currentPositions,proposal:row.proposedPositions,keep:row.keepCurrent}))}));
    assert.deepEqual(relevant(after.models),relevant(before.models));assert.deepEqual(after.names,before.names);assert.deepEqual(after.rf,before.rf);assert.equal(after.date,before.date);assert.equal(after.views['rf eur'].comment,'Racional del gestor');
+   assert.equal(await page.locator('#gdcSourceSaveStatus').getAttribute('data-save-state'),'success');
+   await page.evaluate(()=>GdcModel.render());assert.match(await page.locator('#gdcSourceSaveStatus').innerText(),/Guardado con éxito/);
+   // A locked workbook has a persistent warning and a retry is a genuine new save.
+   await page.locator('[data-gdc-portfolio-weight="0"]').fill('73');
+   await page.evaluate(role=>{const memory=memoryFiles[role];memory.originalWritable=memory.handle.createWritable;memory.handle.createWritable=async()=>{throw new DOMException('Locked','NoModificationAllowedError');};},mode.toLowerCase());
+   await page.locator('#gdcUpdateSource').click();await page.waitForFunction(role=>SharedData.state.saveResults[role]?.status==='error',mode.toLowerCase());
+   assert.match(await page.locator('#gdcSourceSaveStatus').innerText(),/bloqueado en Excel/);assert.equal(await page.locator('#gdcSourceSaveStatus').getAttribute('role'),'alert');
+   assert.equal(await page.evaluate(role=>memoryFiles[role].writes,mode.toLowerCase()),4);
+   await page.evaluate(role=>{memoryFiles[role].handle.createWritable=memoryFiles[role].originalWritable;},mode.toLowerCase());
+   await page.locator('#gdcUpdateSource').click();await page.waitForFunction(role=>memoryFiles[role].writes===5&&SharedData.state.saveResults[role]?.status==='success',mode.toLowerCase());
+   await page.evaluate(()=>{const original=WorkbookSourcePatch.patch;WorkbookSourcePatch.patch=(...args)=>{const result=original(...args);window.lastPatchEdits=result.edits;return result;};});
+   await page.locator('#gdcUpdateSource').click();await page.waitForFunction(role=>['unchanged','success','error'].includes(SharedData.state.saveResults[role]?.status)&&!SharedData.state.busy,mode.toLowerCase());
+   assert.equal(await page.evaluate(role=>SharedData.state.saveResults[role].status,mode.toLowerCase()),'unchanged',JSON.stringify(await page.evaluate(()=>window.lastPatchEdits)));
+   assert.match(await page.locator('#gdcSourceSaveStatus').innerText(),/Sin cambios/);
   }
   assert.deepEqual(errors,[]);assert.deepEqual(requests,[]);
   console.log('V5: unified pending saves, TER repeat saves, new sheets, validation and complete GDC/GICI edits round-trip verified; no network.');

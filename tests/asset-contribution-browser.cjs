@@ -14,11 +14,24 @@ const assert=require('node:assert/strict'),path=require('node:path'),{pathToFile
   });
   assert.equal(await page.locator('#assetAllocationMetricsBody tr').count(),3);
   assert.equal(await page.locator('#assetAllocationContributionBody tr').count(),4);
+  assert.match(await page.locator('#assetAllocationMetricsBody').locator('..').innerText(),/Sharpe anual/);
+  const heat=await page.locator('#assetAllocationMetricsBody tr').evaluateAll(rows=>({a:rows[0].cells[1].style.backgroundColor,b:rows[1].cells[1].style.backgroundColor,total:rows.at(-1).cells[1].style.backgroundColor}));
+  assert.ok(heat.a&&heat.b&&heat.a!==heat.b);assert.equal(heat.total,'');
   assert.match(await page.locator('#assetAllocationContributions').innerText(),/Costes de rebalanceo/);
   assert.equal(await page.getByRole('combobox',{name:'Plazo de contribución al retorno'}).inputValue(),'12');
   await page.getByRole('combobox',{name:'Plazo de contribución al retorno'}).selectOption('36');
   assert.match(await page.locator('[data-attribution-summary]').innerText(),/3 años anualizado/);
   assert.equal(await page.evaluate(()=>document.getElementById('assetAllocationRiskContributionChart').data[1].x.length),3);
+  await page.getByRole('combobox',{name:'Indicador comparado con el peso'}).selectOption('sharpe');
+  assert.equal(await page.evaluate(()=>document.getElementById('assetAllocationRiskContributionChart').layout.xaxis2.title.text),'Ratio Sharpe');
+  assert.equal(await page.evaluate(()=>document.getElementById('assetAllocationRiskContributionChart').data[1].x.length),2);
+  const oldSharpe=await page.locator('#assetAllocationMetricsBody tr').first().locator('td').last().innerText();
+  await page.getByRole('spinbutton',{name:'Tasa libre de riesgo anual para Sharpe'}).fill('2.5');await page.getByRole('spinbutton',{name:'Tasa libre de riesgo anual para Sharpe'}).press('Tab');
+  assert.notEqual(await page.locator('#assetAllocationMetricsBody tr').first().locator('td').last().innerText(),oldSharpe);
+  assert.equal(await page.locator('#portfolioRiskFree').inputValue(),'2.5');
+  if(process.env.ATTRIBUTION_SCREENSHOT)await page.locator('#assetAllocationContributions').screenshot({path:process.env.ATTRIBUTION_SCREENSHOT.replace('.png','-sharpe.png')});
+  for(const metric of ['return','drawdown']){await page.getByRole('combobox',{name:'Indicador comparado con el peso'}).selectOption(metric);assert.match(await page.locator('[data-comparison-note]').innerText(),/escalas distintas/);assert.equal(await page.evaluate(()=>document.getElementById('assetAllocationRiskContributionChart').data[1].xaxis),'x2');}
+  await page.getByRole('combobox',{name:'Indicador comparado con el peso'}).selectOption('risk');
   await page.evaluate(async()=>{setAssetAllocationWeight(0,80);await FinancialVisuals.settled();});
   assert.equal(await page.getByRole('combobox',{name:'Plazo de contribución al retorno'}).inputValue(),'36');
   const values=await page.evaluate(()=>{const h=assetAllocationState.analysisRows.find(h=>h.months===36),text=document.querySelector('[data-attribution-summary]').textContent;return {mean:h.mean,text,rows:document.querySelectorAll('#assetAllocationContributionBody tr').length};});

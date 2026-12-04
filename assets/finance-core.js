@@ -2,7 +2,7 @@
     'use strict';
     const annualPeriods = { D: 252, C: 365, W: 52, M: 12, Q: 4, A: 1 };
     function mean(values) { return values.length ? values.reduce((a, b) => a + b, 0) / values.length : NaN; }
-    function stdev(values) { const m = mean(values); return values.length > 1 ? Math.sqrt(values.reduce((a, v) => a + (v - m) ** 2, 0) / (values.length - 1)) : NaN; }
+    function stdev(values) { if(values.length>1&&values.every(v=>Number.isFinite(v)&&v===values[0]))return 0;const m = mean(values); return values.length > 1 ? Math.sqrt(values.reduce((a, v) => a + (v - m) ** 2, 0) / (values.length - 1)) : NaN; }
     function frequency(series) {
         const gaps = series.slice(1).map((p, i) => (new Date(p.date) - new Date(series[i].date)) / 86400000).filter(g => g > 0).sort((a, b) => a - b);
         if (!gaps.length) return 'D';

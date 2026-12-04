@@ -6,6 +6,23 @@ const GdcModel=(()=>{
     const sharedCurrent=new Set(),sharedProposal=new Set();
     const classCache=new Map();let classSource;
     function modePrefix(){return state.mode==='GICI'?'GICI':'GDC';}
+    function sourceSignature(){return JSON.stringify({models:state.models,selected:state.selected,date:state.committeeDate,names:state.fundNames,views:state.views,expected:state.expected,rf:state.rfMetrics,score:state.scoreClassByIsin});}
+    function renderSaveStatus(){
+        const box=panel?.querySelector('#gdcSourceSaveStatus');if(!box||typeof SharedData==='undefined')return;
+        const role=state.mode.toLowerCase(),loaded=SharedData.state.loaded[role],saved=SharedData.state.saveResults?.[role],folder=SharedData.state.sources.get(loaded?.source)?.name;
+        const title={saving:'Guardando…',success:'Guardado con éxito · lectura de comprobación correcta',unchanged:'Sin cambios · archivo no reescrito',cancelled:'Guardado cancelado',error:'No se ha podido guardar'}[saved?.status]||'Archivo de origen';
+        box.setAttribute('role',saved?.status==='error'?'alert':'status');box.dataset.saveState=saved?.status||'ready';
+        box.style.cssText=`padding:12px 14px;margin:12px 0;border:1px solid ${saved?.status==='error'?'#ad7373':'#b8cbdc'};background:${saved?.status==='error'?'#fff8f8':'#f5f8fb'};color:#173b63;font-size:13px;line-height:1.6;overflow-wrap:anywhere`;
+        const dirty=saved?.signature&&saved.signature!==sourceSignature();
+        box.innerHTML=`<strong>${esc(title)}</strong><div>${esc(state.mode)} → ${esc(loaded?.name||'Carga el comité desde la carga unificada')}${folder?` · Carpeta vinculada: ${esc(folder)}`:''}</div>${saved?`<div>${esc(new Date(saved.at).toLocaleString('es-ES'))} · ${esc(saved.message)}</div>`:''}${dirty?'<strong>Hay cambios posteriores pendientes de actualizar.</strong>':''}<small>La confirmación verifica el archivo local de OneDrive. La sincronización con SharePoint depende de OneDrive y no puede confirmarse desde esta aplicación.</small>`;
+        const saving=Object.values(SharedData.state.saveResults||{}).some(item=>item.status==='saving');
+        for(const id of ['gdcUpdateSource','gdcSaveRfSource']){const button=panel.querySelector('#'+id);if(button)button.disabled=saving||SharedData.state.busy;}
+    }
+    function commitPendingEditor(){
+        if(!panel)return;
+        const invalid=panel.querySelector('input:invalid,textarea:invalid,select:invalid');if(invalid){invalid.reportValidity();throw Error('Corrige el campo marcado antes de guardar el comité.');}
+        for(const field of panel.querySelectorAll('[data-gdc-dirty]'))if(field.isConnected){field.dispatchEvent(new Event('change',{bubbles:true}));}
+    }
     function snapshotMode(){state.scopes[state.mode]={models:state.models,selected:state.selected,source:state.source,scoreClassByIsin:state.scoreClassByIsin,current:[...sharedCurrent],proposal:[...sharedProposal]};}
     function giciModels(){return state.scopes.GDC?.models?.map(portfolio=>{
         const copy={...portfolio,rows:portfolio.rows.map(row=>({...row,currentPositions:[],proposedPositions:[],keepCurrent:false}))};
@@ -374,6 +391,7 @@ const GdcModel=(()=>{
         if(rankSource&&rankSource!==records())invalidateReport();
         panel.querySelector('#gdcModels').innerHTML=state.models.map((item,index)=>`<option value="${index}" ${index===state.selected?'selected':''}>${esc(item.name)}</option>`).join('');
         panel.querySelector('#gdcSource').textContent=state.source?`Benchmark importado: ${state.source}`:'Importa el Excel de cartera modelo con la hoja Carteras Modelo.';
+        renderSaveStatus();
         panel.querySelector('#gdcControls').hidden=!selected;panel.querySelector('#gdcBody').innerHTML=selected?selected.rows.map(rowHtml).join(''):'';
         if(!selected)return;
         panel.querySelectorAll('#gdcBody > tr').forEach((tr,index)=>tr.querySelector('td:first-child b')?.insertAdjacentHTML('afterend',viewIndicator(selected.rows[index].generic)));
@@ -844,16 +862,19 @@ const GdcModel=(()=>{
             panel.querySelector('#gdcRf').insertAdjacentHTML('beforebegin','<div class="workspace-tools"><button type="button" id="gdcSaveRfSource">Guardar cambios RF en BBDD</button><small>Guarda YTM y duración en la base compartida del Excel de categorización. La actualización del comité guarda su propia copia de estos parámetros.</small></div>');
             panel.querySelector('#gdcSaveRfSource').addEventListener('click',async()=>{try{panel.querySelector('#gdcStatus').textContent=await SharedData.saveCategoryView('rf');}catch(error){panel.querySelector('#gdcStatus').textContent=error.name==='AbortError'?'Guardado cancelado; origen sin modificar.':error.message;}});
             panel.querySelector('#gdcExport').insertAdjacentHTML('afterend','<button type="button" id="gdcUpdateSource">Actualizar archivo de origen</button><small>Guarda los pesos de cartera en «Asignacion» y la posición en banda en «Resumen». «Carteras Modelo» contiene el benchmark.</small>');
-            panel.querySelector('#gdcUpdateSource').addEventListener('click',async()=>{try{panel.querySelector('#gdcStatus').textContent=await SharedData.saveModel();}catch(error){panel.querySelector('#gdcStatus').textContent=error.name==='AbortError'?'Guardado cancelado; origen sin modificar.':error.message;}});
+            panel.querySelector('#gdcSource').insertAdjacentHTML('beforebegin','<section id="gdcSourceSaveStatus" role="status" aria-live="polite"></section>');
+            panel.querySelector('#gdcUpdateSource').addEventListener('click',async()=>{try{commitPendingEditor();panel.querySelector('#gdcStatus').textContent=await SharedData.saveModel();}catch(error){SharedData.state.saveResults||={};SharedData.state.saveResults[state.mode.toLowerCase()]={status:'error',message:error.message,at:Date.now()};renderSaveStatus();panel.querySelector('#gdcStatus').textContent=error.message;}});
         }
         panel.querySelector('#gdcReport').addEventListener('click',()=>report().catch(error=>panel.querySelector('#gdcStatus').textContent=error.message));
         panel.querySelector('#gdcPdf').addEventListener('click',async()=>{try{if(!state.reportHtml)await report();if(state.reportHtml)await ReportDesign.downloadPdf(state.reportHtml,`${modePrefix()}_${model().name.replace(/[^a-z0-9_-]/gi,'_')}.pdf`);}catch(error){panel.querySelector('#gdcStatus').textContent=error.message;}});
         panel.querySelector('#gdcCommitteeReport').addEventListener('click',()=>{try{committeeReport();}catch(error){panel.querySelector('#gdcStatus').textContent=error.message;}});
         panel.querySelector('#gdcCommitteePdf').addEventListener('click',async()=>{try{if(!state.committeeReportHtml)committeeReport();await ReportDesign.downloadPdf(state.committeeReportHtml,`${modePrefix()}_comite_${state.committeeDate}.pdf`);}catch(error){panel.querySelector('#gdcStatus').textContent=error.message;}});
         panel.addEventListener('focusin',event=>{if(event.target.dataset.gdcUniverse!==undefined)populateUniverse(event.target,event.target.previousElementSibling?.value||'');});
-        panel.addEventListener('input',event=>{const search=event.target.closest('[data-gdc-universe-search]');if(search){const select=search.nextElementSibling;if(select?.dataset.gdcUniverse!==undefined)populateUniverse(select,search.value);}});
+        panel.addEventListener('input',event=>{if(event.target.matches('input,textarea,select')&&!event.target.matches('[data-gdc-universe-search]')){event.target.dataset.gdcDirty='true';event.target.setCustomValidity('');}const search=event.target.closest('[data-gdc-universe-search]');if(search){const select=search.nextElementSibling;if(select?.dataset.gdcUniverse!==undefined)populateUniverse(select,search.value);}});
         panel.addEventListener('change',event=>{
             const el=event.target,slot=el.dataset.gdcSelect??el.dataset.gdcUniverse??el.dataset.gdcWeight;
+            if(!el.isConnected)return;
+            if(el.matches('input,textarea,select')){if(!el.checkValidity()){el.reportValidity();return;}delete el.dataset.gdcDirty;}
             if(slot!==undefined){const [index,position]=slot.split(':').map(Number);if(el.dataset.gdcWeight!==undefined)positionWeight(index,position,el.value);else if(el.dataset.gdcUniverse===undefined||el.value)select(index,el.value,position);}
             else if(el.dataset.gdcScoreClass!==undefined){const isin=el.dataset.gdcScoreClass;if(el.value)state.scoreClassByIsin[isin]=el.value;else delete state.scoreClassByIsin[isin];invalidateReport();render();}
             else if(el.id==='gdcRiskFree'){const value=Number(String(el.value).replace(',','.'));if(Number.isFinite(value)){state.riskFreePct=value;invalidateReport();renderExpected();}}
@@ -872,5 +893,5 @@ const GdcModel=(()=>{
         panel.addEventListener('click',event=>{const button=event.target.closest('button');if(!button)return;if(button.dataset.gdcAdd!==undefined)addPosition(Number(button.dataset.gdcAdd));else if(button.dataset.gdcRemove!==undefined){const [index,slot]=button.dataset.gdcRemove.split(':').map(Number);removePosition(index,slot);}});
         render();
     }
-    return {init,loadWorkbook,loadPriorWorkbook,exportExcel,plotForecast,forecastPoints,render,select,current,scoredFund,switchMode,committeeReportHtml,fundCount,rfProfile,benchmarkTickers,setRfMetric,mergeRfMetrics,state};
+    return {init,loadWorkbook,loadPriorWorkbook,exportExcel,plotForecast,forecastPoints,render,select,current,scoredFund,switchMode,committeeReportHtml,fundCount,rfProfile,benchmarkTickers,setRfMetric,mergeRfMetrics,renderSaveStatus,commitPendingEditor,sourceSignature,state};
 })();
