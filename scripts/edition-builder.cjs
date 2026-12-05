@@ -60,7 +60,6 @@ function build(edition){
  if(!local){
   const original=nodes.find(item=>item.node.id?.name==='runAnalysis');
   overrides.runAnalysis=original.text.replace("if(useLoaded&&ticker==='CARTERA')preparePortfolioReportAllocationState();",'');
-  overrides.ensureAssetClassesData="async function ensureAssetClassesData(start,end){const today=end||new Date().toISOString().slice(0,10),past=new Date();past.setFullYear(past.getFullYear()-10);await PublicMarketCatalog.loadPrices(start||past.toISOString().slice(0,10),today);}";
   overrides.updateStatus="function updateStatus(message){const node=document.querySelector('#section-individual.active #statusText')||document.getElementById('marketLoadingStatus');if(node)node.textContent=message;}";
  }
  if(local){

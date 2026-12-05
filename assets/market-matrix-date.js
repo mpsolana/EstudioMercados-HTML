@@ -19,7 +19,8 @@ const MarketMatrixDate=(()=>{
  function refresh(){
   const date=selected();
   updateMarketsTable('indices',globalIndicesData);updateMarketsTable('assets',globalAssetsData);updateMarketsTable('currencies',globalCurrenciesData);
-  const status=document.getElementById('marketsMatrixDateStatus');if(status)status.textContent=date?`Columna «Desde ${label(date)}» activa en las tres matrices. Cada celda indica al pasar el cursor el cierre inicial y el último dato utilizados.`:'Sin fecha seleccionada: las matrices muestran sus columnas habituales.';
+  if(typeof renderMarketsPortfolioAssetsTable==='function')renderMarketsPortfolioAssetsTable();
+  const status=document.getElementById('marketsMatrixDateStatus');if(status)status.textContent=date?`Columna «Desde ${label(date)}» activa en las matrices de índices, clases de activo, divisas y activos del Excel. Cada celda indica al pasar el cursor el cierre inicial y el último dato utilizados.`:'Sin fecha seleccionada: las matrices muestran sus columnas habituales.';
  }
  function init(){
   const anchor=document.querySelector('#marketsContent > div');if(!anchor)return;

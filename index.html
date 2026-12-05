@@ -365,6 +365,7 @@
                             Activos
                             (Asset Allocation)</h2>
                     </div>
+                    <p id="assetClassesLoadStatus" class="text-sm text-slate-600" role="status" aria-live="polite">Pulsa «Cargar Mercados» para consultar los indicadores habituales de clases de activo. Esta sección no necesita un Excel.</p>
 
                     <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-200">
                         <div
@@ -6433,6 +6434,8 @@
             function renderMarketsPortfolioAssetsTable() {
                 const tbody = document.getElementById('marketsPortfolioAssetsTableBody');
                 if (!tbody) return;
+                const customDate=typeof MarketMatrixDate!=='undefined'?MarketMatrixDate.selected():'';
+                if(typeof MarketMatrixDate!=='undefined')MarketMatrixDate.headers('marketsPortfolioAssetsTableBody',customDate);
                 const cat = document.getElementById('marketsPortfolioCategoryFilter')?.value || '';
                 const rows = marketsPortfolioAssetsState.assets.filter(a => !cat || a.assetClass === cat).map(a => {
                     const d = marketsPortfolioAssetsState.data[a.yahoo] || [];
@@ -6449,6 +6452,7 @@
                         ${marketMetricCell(stats.threeM)}
                         ${marketMetricCell(stats.ytd, true, true)}
                         ${marketMetricCell(stats.oneY)}
+                        ${customDate?MarketMatrixDate.cell(ComparisonExtensionsCore.sinceDate(marketsPortfolioAssetsState.data[a.yahoo]||[],customDate)):''}
                         ${marketMetricCell(stats.threeY)}
                         ${marketMetricCell(stats.fiveY)}
                         ${marketMetricCell(stats.tenY)}
@@ -6525,9 +6529,11 @@
                     return { x: norm.map(d => d.date), y: norm.map(d => d.price), mode: 'lines', name: meta.name || ticker, line: { width: 2 } };
                 }).filter(t => t.x.length);
                 if (!traces.length) {
+                    if(el.data)Plotly.purge(el);
                     el.innerHTML = '<div class="text-sm text-slate-400 text-center py-12">Selecciona activos con datos suficientes.</div>';
                     return;
                 }
+                if(!el.data)el.replaceChildren();
                 FinancialVisuals.newPlot(el, traces, { title: 'Evolucion de activos en cartera (Base 100)', yaxis: { title: 'Base 100' }, margin: { t: 45, l: 55, r: 20, b: 45 }, legend: { orientation: 'h', y: -0.2 }, hovermode: 'x unified' }, { responsive: true });
             }
 
@@ -6635,12 +6641,12 @@
 
             async function loadAssetAllocationFromMarkets(kind = 'assets') {
                 document.getElementById('assetAllocationSource').innerText = 'Cargando Mercados...';
-                let list = kind === 'indices' ? marketIndices : typeof PublicMarketCatalog !== 'undefined' ? PublicMarketCatalog.available() : assetClasses;
+                let list = kind === 'indices' ? marketIndices : assetClasses;
                 const dataDict = kind === 'indices' ? globalIndicesData : globalAssetsData;
                 const hasData = list.some(a => (dataDict[a.s] || []).length > 24);
                 if (!hasData) {
                     await loadMarketsData();
-                    list = kind === 'indices' ? marketIndices : typeof PublicMarketCatalog !== 'undefined' ? PublicMarketCatalog.available() : assetClasses;
+                    list = kind === 'indices' ? marketIndices : assetClasses;
                 }
                 const series = {};
                 const labels = {};
@@ -9664,22 +9670,22 @@
 
             let assetClassLoadingPromise = null;
             async function ensureAssetClassesData(start, end) {
-                const missing = assetClasses.filter(item => !(globalAssetsData[item.s]?.length > 1));
-                if (!missing.length) return;
                 if (!assetClassLoadingPromise) {
+                    const status=document.getElementById('assetClassesLoadStatus'),failures=[];let completed=0;
                     const today = end || new Date().toISOString().slice(0, 10);
                     const past = new Date(); past.setFullYear(past.getFullYear() - 10);
                     const from = start || past.toISOString().slice(0, 10);
-                    assetClassLoadingPromise = Promise.all(missing.map(async item => {
-                        const data = await fetchYahooData(item.s, from, today).catch(() => []);
-                        globalAssetsData[item.s] = data;
-                    })).finally(() => { assetClassLoadingPromise = null; });
+                    assetClassLoadingPromise = Promise.all(assetClasses.map(async item => {
+                        try{globalAssetsData[item.s]=await fetchYahooData(item.s,from,today);}
+                        catch(error){globalAssetsData[item.s]=[];failures.push(`${item.s}: ${error.message}`);}
+                        finally{completed++;if(status)status.textContent=`Consultando clases de activo ${completed}/${assetClasses.length} · ${item.s}`;}
+                    })).then(()=>{if(status){const count=getMarketItems('assets',globalAssetsData).length;status.textContent=`${count}/${assetClasses.length} clases de activo con precios disponibles.${failures.length?' No disponibles: '+failures.join(' · '):''}`;}}).finally(() => { assetClassLoadingPromise = null; });
                 }
                 await assetClassLoadingPromise;
             }
 
             function getMarketItems(kind, data) {
-                const list = kind === 'indices' ? marketIndices : kind === 'currencies' ? currencyTickers.map(s=>({s,n:s.replace('=X',''),f:'💱'})) : typeof PublicMarketCatalog !== 'undefined' ? PublicMarketCatalog.catalog() : assetClasses;
+                const list = kind === 'indices' ? marketIndices : kind === 'currencies' ? currencyTickers.map(s=>({s,n:s.replace('=X',''),f:'💱'})) : assetClasses;
                 return list.filter(item => Array.isArray(data[item.s]) && data[item.s].filter(point => Number.isFinite(+new Date(point.date)) && Number.isFinite(point.price) && point.price > 0).length >= 2);
             }
 
@@ -9697,6 +9703,7 @@
 
                     updateStatus('Descargando datos de clases de activo (10 años)...');
                     await ensureAssetClassesData(tenYearStr, today);
+                    if(typeof PublicMarketCatalog!=='undefined'&&PublicMarketCatalog.state.items.length)await PublicMarketCatalog.loadPrices(tenYearStr,today);
 
                     updateStatus('Actualizando vistas de mercados...');
                     filterMarketsSection('indices', 'YTD');
@@ -9707,7 +9714,7 @@
                     updateStatus('Datos de mercados cargados.');
                 } catch (e) {
                     console.error('Error cargando mercados:', e);
-                    updateStatus('Error cargando mercados');
+                    updateStatus('Error cargando mercados: '+e.message);
                 }
             }
 
