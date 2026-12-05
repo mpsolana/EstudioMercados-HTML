@@ -199,7 +199,8 @@
             }
             const universe=typeof fundUniverseState!=='undefined'?fundUniverseState?.isinIndex?.get(ticker)?.name:'';
             const market=typeof assetClasses!=='undefined'?assetClasses.find(item=>item.s===ticker)?.n:'';
-            return universe||market||MarketData.metadata.get(ticker)?.name||'';
+            const catalog=typeof PublicMarketCatalog!=='undefined'?PublicMarketCatalog.state.items.find(item=>item.s===ticker)?.n:'';
+            return universe||catalog||market||MarketData.metadata.get(ticker)?.name||'';
         }
         function refreshImportedOptions(){
             const selected=excelBench.value;
@@ -287,6 +288,7 @@
         });
         panel.querySelector('#multiAssetRange').addEventListener('change',renderCurrent);
         panel.querySelector('#multiAssetRiskFree').addEventListener('input',renderCurrent);
+        if(window.APP_PUBLIC_MARKETS)panel.querySelector('.multi-asset-import-actions')?.remove();
     }
     return {commonSeries,compare,rollingCorrelation,resultsHtml,renderResults,init};
 });

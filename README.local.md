@@ -6,6 +6,8 @@ Para crear el icono del escritorio, ejecuta **Crear acceso GP APP.vbs** después
 
 GP APP trabaja con vuestros Excel. Carga el Maestro con pesos e históricos y selecciona el activo en Análisis Individual. Las fechas iniciales proceden del histórico del activo; puedes acotarlas antes de calcular. No se requiere ningún JSON de cotizaciones ni se muestra un importador de históricos públicos. Se conservan los análisis calculables con el Excel y se retiran las funciones que necesitaban Yahoo.
 
+Si necesitas visualizar el catálogo en GP APP Mercados, carga Categorización y pulsa **Exportar catálogo de mercados** en BBDD compartidas. Descarga un libro nuevo con solo las hojas Categorización y Yahoo tickers y las columnas de ISIN, nombre, tipo, categoría y ticker. No contiene cuentas, clientes, importes, pesos ni otras hojas del Excel original; tampoco se limita a posiciones de un cliente. Cárgalo en la web y pulsa Cargar Mercados. El programa privado sigue sin consultar Yahoo.
+
 ## Primera carga
 
 1. Comprueba en OneDrive que tus carpetas corporativas han terminado de sincronizar. Marca las fuentes necesarias como disponibles en el dispositivo si utilizáis archivos solo en línea.

@@ -2,7 +2,8 @@ const test=require('node:test'),assert=require('node:assert/strict'),vm=require(
 const {build}=require('../scripts/edition-builder.cjs');
 test('public artifact excludes private sections and implementation, private artifact excludes online transports',()=>{
  const web=build('web'),local=build('local');
- for(const name of ['section-panel','section-cartera','section-individual','SharedData','OverviewPanel','createWritable','showDirectoryPicker'])assert.ok(!web.html.includes(name),name);
+ for(const name of ['section-panel','SharedData','OverviewPanel','createWritable','showDirectoryPicker','fundUniverseFileInput','aggregatePositionsFileInput','portfolioExcelInput'])assert.ok(!web.html.includes(name),name);
+ assert.ok(web.html.includes('section-individual'));assert.ok(web.html.includes('publicPortfolioRoot'));assert.ok(web.assets.has('assets/public-market-catalog.js'));
  assert.ok(!/type="file"/.test(web.html));
  for(const file of ['assets/overview-panel.js','assets/shared-data.js','assets/workbook-source-patch.js','assets/gdc-model.js'])assert.ok(!web.assets.has(file));
  for(const file of ['assets/market-data.js','assets/market-intelligence.js','assets/world-pe-view.js','assets/individual-valuation.js'])assert.ok(!local.assets.has(file));

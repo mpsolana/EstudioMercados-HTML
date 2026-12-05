@@ -147,6 +147,14 @@ const OverviewPanel=(()=>{
         render();
         loadYahooSeries();
     }
+    function exportMarketCatalog({returnWorkbook=false}={}){
+        if(!state.categories.size)throw Error('Carga el Excel de Categorización antes de exportar el catálogo.');
+        const workbook=XLSX.utils.book_new(),rows=[...state.categories].sort(([a],[b])=>a.localeCompare(b));
+        const categories=[['ISIN','INSTRUMENTO','Tipo Activo','TIPO ACTIVO +'],...rows.map(([isin,row])=>[isin,row.instrument||isin,row.assetType||row.type||'',row.generic||''])];
+        const tickers=[['ISIN','Ticker Yahoo'],...[...state.yahooTickers].filter(([,ticker])=>ticker).sort(([a],[b])=>a.localeCompare(b))];
+        XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet(categories),'Categorización');XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet(tickers),'Yahoo tickers');
+        if(returnWorkbook)return workbook;XLSX.writeFile(workbook,'Catalogo de mercados.xlsx');
+    }
     function exportCategories({returnWorkbook=false}={}){
         if(!window.XLSX)throw new Error('No se ha cargado XLSX.');
         const workbook=XLSX.utils.book_new(),known=effectiveCategories();
@@ -652,6 +660,6 @@ const control=event.target.closest('[data-import-control]'),categories=event.tar
         root.addEventListener('change',event=>{if(!event.target.matches('[data-search]'))return;state.search=event.target.value.trim();render();});
         render();
     }
-    return {dirtyViews:()=>[...dirtyViews],init,capturePositions,importControl,importCategories,importBalances,loadCategoriesWorkbook,exportCategories,exportBalanceLinks,importBalanceLinks,render,categorySaved,rfChanged:()=>markDirty('rf'),state};
+    return {dirtyViews:()=>[...dirtyViews],init,capturePositions,importControl,importCategories,importBalances,loadCategoriesWorkbook,exportCategories,exportMarketCatalog,exportBalanceLinks,importBalanceLinks,render,categorySaved,rfChanged:()=>markDirty('rf'),state};
 })();
 OverviewPanel.init();

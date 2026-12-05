@@ -58,6 +58,7 @@ const SharedData=(()=>{
    ${state.batch?`<p class="shared-data-version">Última carga completa desde carpetas: ${esc(state.batch)}. Las importaciones manuales posteriores pueden modificar el análisis.</p>`:''}
    ${state.candidates.some(row=>!row.role)?`<details ${state.candidates.some(row=>row.error)?'open':''}><summary>Archivos no reconocidos (${state.candidates.filter(row=>!row.role).length})</summary><p>${state.candidates.filter(row=>!row.role).map(row=>esc(row.file.name)+' · '+esc(row.error?row.reason:'Formato no compatible con las fuentes admitidas.')).join('<br>')}</p></details>`:''}
    <input type="file" id="sharedFiles" accept=".xls,.xlsx" multiple hidden><input type="file" id="sharedFolder" webkitdirectory multiple hidden>`;
+  const exportCatalog=document.createElement('button');exportCatalog.type='button';exportCatalog.dataset.action='export-catalog';exportCatalog.textContent='Exportar catálogo de mercados';host.querySelector('.shared-data-actions').append(exportCatalog);
   host.querySelectorAll('button,select').forEach(el=>el.disabled=state.busy);
  }
  async function scan(source,files){
@@ -270,7 +271,7 @@ const SharedData=(()=>{
  function init(){
   const root=document.getElementById('overviewPanel');if(!root)return;
   host=document.createElement('section');host.id='sharedDataPanel';host.className='shared-data';root.before(host);render();
-  host.addEventListener('click',event=>{const button=event.target.closest('button');if(!button||state.busy)return;if(button.dataset.pick)pick(button.dataset.pick);if(button.dataset.action==='refresh')refresh();if(button.dataset.action==='load')load();if(button.dataset.action==='load-control')load('control');if(button.dataset.action==='files')host.querySelector('#sharedFiles').click();});
+  host.addEventListener('click',event=>{const button=event.target.closest('button');if(!button||state.busy)return;if(button.dataset.pick)pick(button.dataset.pick);if(button.dataset.action==='refresh')refresh();if(button.dataset.action==='load')load();if(button.dataset.action==='load-control')load('control');if(button.dataset.action==='files')host.querySelector('#sharedFiles').click();if(button.dataset.action==='export-catalog'){try{OverviewPanel.exportMarketCatalog();announce('Catálogo de mercados exportado: solo ISIN, nombres, categorías y tickers.');}catch(error){announce(error.message);}}});
   host.addEventListener('change',event=>{
    if(event.target.id==='sharedMasterEur'){state.masterEur=event.target.checked;return;}
    if(event.target.dataset.role){state.selection[event.target.dataset.role]=event.target.value;state.explicit.add(event.target.dataset.role);render();return;}

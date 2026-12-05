@@ -14,8 +14,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
    assert.deepEqual(errors,[],edition+' initial errors');
    const sections=await page.locator('.app-section').evaluateAll(nodes=>nodes.map(n=>n.id));
    if(edition==='web'){
-    assert.deepEqual(sections,['section-mercados','section-valoraciones','section-macro']);
-    assert.equal(await page.locator('input[type=file]').count(),0);
+    assert.deepEqual(sections,['section-mercados','section-cartera','section-individual','section-valoraciones','section-macro']);
+    assert.equal(await page.locator('input[type=file]').count(),1);assert.equal(await page.locator('#publicCatalogFile').count(),1);
     assert.equal(await page.evaluate(()=>typeof SharedData),'undefined');assert.equal(await page.evaluate(()=>typeof OverviewPanel),'undefined');
     assert.equal(await page.evaluate(()=>typeof loadPortfolioSeries),'undefined');
     await page.evaluate(()=>{
@@ -54,6 +54,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     await page.locator('#section-btn-panel').click();
     await page.evaluate(async()=>{const book=XLSX.utils.book_new();XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([['Fondos aprobados'],[],['ISIN','Nombre','Categoría SL'],['ES0000000001','Activo A','RF']]),'Fondos');await SharedData.scan('bbdd',[new File([XLSX.write(book,{type:'array',bookType:'xlsx'})],'Fondos de terceros 202611.xlsx')]);await SharedData.load();});
     assert.equal(await page.evaluate(()=>SharedData.state.loaded.approved?.name),'Fondos de terceros 202611.xlsx');assert.equal(await page.evaluate(()=>approvedFundsState.records.length),1);
+    const publicBook=await page.evaluate(()=>{OverviewPanel.state.categories=new Map([['ES0000000001',{instrument:'Activo público',type:'RF',generic:'RF EUROPA',account:'PRIVATE_ACCOUNT',client:'PRIVATE_NAME'}]]);OverviewPanel.state.yahooTickers=new Map([['ES0000000001','AAA']]);const book=OverviewPanel.exportMarketCatalog({returnWorkbook:true});return {names:book.SheetNames,rows:book.SheetNames.map(name=>XLSX.utils.sheet_to_json(book.Sheets[name],{header:1}))};});
+    assert.deepEqual(publicBook.names,['Categorización','Yahoo tickers']);assert.ok(!JSON.stringify(publicBook).includes('PRIVATE_'));
+    const catalogDownload=page.waitForEvent('download');await page.getByRole('button',{name:'Exportar catálogo de mercados',exact:true}).click();const exportedCatalog=await catalogDownload;assert.equal(exportedCatalog.suggestedFilename(),'Catalogo de mercados.xlsx');await exportedCatalog.saveAs(path.resolve(__dirname,'../test-results/exported-public-catalog.xlsx'));
     if(process.env.GP_APPROVED_FILE){await page.locator('#sharedFiles').setInputFiles(process.env.GP_APPROVED_FILE);await page.waitForFunction(()=>!SharedData.state.busy&&SharedData.state.candidates.some(item=>item.role==='approved'));await page.getByRole('button',{name:'Cargar selección',exact:true}).click();await page.waitForFunction(()=>!SharedData.state.busy&&approvedFundsState.records.length>1);console.log('Real approved funds workbook: recognized and loaded without writes.');}
     await page.locator('#section-btn-individual').click();
     assert.equal(await page.evaluate(()=>document.getElementById('section-individual').classList.contains('active')),true);

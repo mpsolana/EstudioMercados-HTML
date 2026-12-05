@@ -9675,6 +9675,11 @@
                 await assetClassLoadingPromise;
             }
 
+            function getMarketItems(kind, data) {
+                const list = kind === 'indices' ? marketIndices : kind === 'currencies' ? currencyTickers.map(s=>({s,n:s.replace('=X',''),f:'💱'})) : typeof PublicMarketCatalog !== 'undefined' ? PublicMarketCatalog.catalog() : assetClasses;
+                return list.filter(item => Array.isArray(data[item.s]) && data[item.s].filter(point => Number.isFinite(+new Date(point.date)) && Number.isFinite(point.price) && point.price > 0).length >= 2);
+            }
+
             // New: markets loader button and function to fetch indices/assets on demand
             async function loadMarketsData() {
                 try {
@@ -9709,7 +9714,7 @@
             ];
             function renderMarketDrawdown(){
                 const listed=(catalog,series)=>catalog.map(item=>({ticker:item.s,name:item.n||item.s,data:series[item.s]||[]}));
-                MarketDrawdown.render({indices:listed(marketIndices,globalIndicesData),assets:listed(assetClasses,globalAssetsData),currencies:currencyTickers.map(ticker=>({ticker,name:ticker.replace('=X',''),data:globalCurrenciesData[ticker]||[]}))});
+                MarketDrawdown.render({indices:listed(getMarketItems('indices',globalIndicesData),globalIndicesData),assets:listed(getMarketItems('assets',globalAssetsData),globalAssetsData),currencies:currencyTickers.filter(ticker=>(globalCurrenciesData[ticker]||[]).length>=2).map(ticker=>({ticker,name:ticker.replace('=X',''),data:globalCurrenciesData[ticker]}))});
             }
 
             // Load VIX, MOVE and currencies for markets section
@@ -10009,9 +10014,9 @@
                     renderDrawdownChart(rawData, ddData, ticker);
                     await PortfolioLoading.phase(76,'Cargando clases de activo comparables…');
                     await ensureAssetClassesData();
-                    const assetsForDrawdown=assetClasses.map(item=>({ticker:item.s,name:item.n,data:globalAssetsData[item.s]||[]})).filter(item=>item.data.length>1);
+                    const assetsForDrawdown=getMarketItems('assets',globalAssetsData).map(item=>({ticker:item.s,name:item.n,data:globalAssetsData[item.s]}));
                     MarketDrawdown.renderIndividual(document.getElementById('individualDrawdownCompare'),ticker,rawData,assetsForDrawdown);
-                    document.getElementById('individualDrawdownCompareNote').textContent=`${assetsForDrawdown.length} clases de activo cargadas en Mercados. La caída máxima y el tiempo de recuperación se calculan sobre el histórico disponible de cada serie; para episodios abiertos se muestran días transcurridos, no una recuperación prevista. Las fechas de inicio y divisas pueden diferir.`;
+                    document.getElementById('individualDrawdownCompareNote').textContent=`${assetsForDrawdown.length} activos con históricos válidos en Mercados. La caída máxima y el tiempo de recuperación se calculan sobre el histórico disponible de cada serie; para episodios abiertos se muestran días transcurridos, no una recuperación prevista. Las fechas de inicio y divisas pueden diferir.`;
                     renderDrawdownSpaghettiChart(rawData, ddData, ticker);
                     renderDrawdownTable(episodes);
                     renderDrawdownQualityTable(calculateDrawdownQualityMetrics(rawData, ddData, currentDataFrequency));
@@ -11950,7 +11955,7 @@
                 // --- Indices / Asset Classes (existing behavior) ---
                 if (sectionType === 'indices' || sectionType === 'assets') {
                     const isIndices = sectionType === 'indices';
-                    const config = isIndices ? { list: marketIndices, data: globalIndicesData, filterId: 'indicesTimeFilters', color: 'bg-cyan-600', ring: 'ring-cyan-300' } : { list: assetClasses, data: globalAssetsData, filterId: 'assetsTimeFilters', color: 'bg-indigo-600', ring: 'ring-indigo-300' };
+                    const config = isIndices ? { list: getMarketItems('indices',globalIndicesData), data: globalIndicesData, filterId: 'indicesTimeFilters', color: 'bg-cyan-600', ring: 'ring-cyan-300' } : { list: getMarketItems('assets',globalAssetsData), data: globalAssetsData, filterId: 'assetsTimeFilters', color: 'bg-indigo-600', ring: 'ring-indigo-300' };
                     const buttons = document.querySelectorAll(`#${config.filterId} button`);
                     buttons.forEach(b => { b.className = 'px-3 py-1 text-xs font-medium rounded-md bg-gray-100 text-gray-600 hover:bg-gray-200 transition-colors'; });
                     if (btnElement) btnElement.className = `px-3 py-1 text-xs font-bold rounded-md ${config.color} text-white shadow-sm ring-2 ${config.ring} transition-colors`;
@@ -12075,7 +12080,7 @@
 
             function renderMarketsChart(sectionType, data) {
                 const isIndices = sectionType === 'indices';
-                const config = isIndices ? { list: marketIndices, chartId: 'indicesBase10Chart' } : { list: assetClasses, chartId: 'assetsBase10Chart' };
+                const config = isIndices ? { list: getMarketItems('indices',data), chartId: 'indicesBase10Chart' } : { list: getMarketItems('assets',data), chartId: 'assetsBase10Chart' };
                 const traces = [];
                 const colors = ['#1e3a8a', '#b91c1c', '#15803d', '#7e22ce', '#c2410c', '#0369a1', '#be185d', '#4d7c0f', '#4338ca', '#374151', '#2dd4bf', '#fb923c'];
 
@@ -12144,9 +12149,9 @@
                 const currencyObjects = currencyTickers.map(t => ({ s: t, n: t.replace('=X', ''), f: '💱' }));
 
                 let config;
-                if (sectionType === 'indices') config = { list: marketIndices, tableId: 'indicesTableBody', footId: 'indicesTableFoot', skipHeatmap: false };
-                else if (sectionType === 'assets') config = { list: assetClasses, tableId: 'assetsTableBody', footId: 'assetsTableFoot', skipHeatmap: false };
-                else if (sectionType === 'currencies') config = { list: currencyObjects, tableId: 'currenciesTableBody', footId: 'currenciesTableFoot', skipHeatmap: true };
+                if (sectionType === 'indices') config = { list: getMarketItems('indices',fullDataDict), tableId: 'indicesTableBody', footId: 'indicesTableFoot', skipHeatmap: false };
+                else if (sectionType === 'assets') config = { list: getMarketItems('assets',fullDataDict), tableId: 'assetsTableBody', footId: 'assetsTableFoot', skipHeatmap: false };
+                else if (sectionType === 'currencies') config = { list: getMarketItems('currencies',fullDataDict), tableId: 'currenciesTableBody', footId: 'currenciesTableFoot', skipHeatmap: true };
                 const today = new Date();
                 const customDate = MarketMatrixDate.selected();
                 MarketMatrixDate.headers(config.tableId, customDate);
@@ -12299,7 +12304,7 @@
 
             function renderMarketsHeatmap(sectionType, fullDataDict) {
                 const isIndices = sectionType === 'indices';
-                const config = isIndices ? { list: marketIndices, headId: 'indicesHeatmapHead', bodyId: 'indicesHeatmapBody', footId: 'indicesHeatmapFoot' } : { list: assetClasses, headId: 'assetsHeatmapHead', bodyId: 'assetsHeatmapBody', footId: 'assetsHeatmapFoot' };
+                const config = isIndices ? { list: getMarketItems('indices',fullDataDict), headId: 'indicesHeatmapHead', bodyId: 'indicesHeatmapBody', footId: 'indicesHeatmapFoot' } : { list: getMarketItems('assets',fullDataDict), headId: 'assetsHeatmapHead', bodyId: 'assetsHeatmapBody', footId: 'assetsHeatmapFoot' };
                 const years = Array.from({ length: 10 }, (_, i) => new Date().getFullYear() - i);
 
                 document.getElementById(config.headId).innerHTML = `<tr class="divide-x border-b"><th class="px-4 py-2 text-left sticky left-0 bg-gray-50 z-10 border-r cursor-pointer hover:bg-gray-200" title="Ordenar" onclick="sortTable('${config.bodyId}', 0, false)">Activo</th>${years.map((y, idx) => `<th class="px-2 py-2 cursor-pointer hover:bg-gray-200" title="Ordenar" onclick="sortTable('${config.bodyId}', ${idx + 1}, true)">${y}</th>`).join('')}</tr>`;
