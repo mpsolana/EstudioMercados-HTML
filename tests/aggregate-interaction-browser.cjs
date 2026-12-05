@@ -1,6 +1,6 @@
 const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{pathToFileURL}=require('node:url');
 (async()=>{
- const browser=await chromium.launch({headless:true});
+ const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe'});
  try{
   const page=await browser.newPage({viewport:{width:1440,height:900}}),errors=[];
   page.on('pageerror',error=>errors.push(error.message));page.on('dialog',d=>d.dismiss());
@@ -22,11 +22,11 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
    const peer=AggregatePeerTable.report();
    const changes=buildManagerProposedChangesSection(aggregateScoringSummary());
    useAggregateChangesInIndividualScoring();
-   return {first,applied,lazy,origin:origin.isin,proposal:proposal.isin,manualScore:manual.score,manualTer:manual.ter,manualRet1:manual.ret1,summary,peer,changes,transferred:fundPortfolioRows.map(r=>({isin:r.isin,weight:r.weight})),scope:PortfolioWorkspace.scope,step:PortfolioWorkspace.step,tool:PortfolioWorkspace.tool,columns:document.querySelector('.aggregate-positions-table thead tr').cells.length,firstRow:document.querySelector('#aggregatePositionsTableBody tr[data-aggregate-bucket]').cells.length};
+   return {first,applied,lazy,origin:origin.isin,proposal:proposal.isin,manualScore:manual.score,manualTer:manual.ter,manualRet1:manual.ret1,summary,peer,changes,transferred:fundProposalState.rows.map(r=>({isin:r.isin,weight:r.weight})),scope:PortfolioWorkspace.scope,step:PortfolioWorkspace.step,tool:PortfolioWorkspace.tool,columns:document.querySelector('.aggregate-positions-table thead tr').cells.length,firstRow:document.querySelector('#aggregatePositionsTableBody tr[data-aggregate-bucket]').cells.length};
   });
   assert.equal(timing.lazy,true);assert.equal(timing.columns,16);assert.equal(timing.firstRow,16);assert.equal(timing.origin,'ES0000000000');assert.equal(timing.proposal,'ES0000000100');assert.equal(timing.manualScore,3.5);assert.equal(timing.manualTer,.7);assert.equal(timing.manualRet1,4);
   assert.match(timing.summary,/Resumen agregado tras cambios/);assert.doesNotMatch(timing.summary,/No aprobados|<span>Aprobados/);assert.match(timing.summary,/Score técnico/);assert.match(timing.peer,/Score técnico/);assert.match(timing.changes,/Strategy 100 A EUR/);
-  assert.equal(timing.transferred[0].isin,'ES0000000100');assert.equal(timing.transferred.length,12);assert.ok(Math.abs(timing.transferred.reduce((s,r)=>s+r.weight,0)-100)<1e-8);assert.deepEqual([timing.scope,timing.step,timing.tool],['individual','diagnosis','scoring']);
+  assert.equal(timing.transferred[0].isin,'ES0000000100');assert.equal(timing.transferred.length,12);assert.ok(Math.abs(timing.transferred.reduce((s,r)=>s+r.weight,0)-100)<1e-8);assert.deepEqual([timing.scope,timing.step,timing.tool],['initial','proposal','main']);
   assert.ok(timing.applied<3000,`Cambio agregado lento: ${timing.applied.toFixed(0)} ms`);
   const initial=await page.evaluate(()=>{
    const records=fundUniverseState.records;fundProposalState.rows=records.slice(0,10).map((record,i)=>({id:'perf-'+i,isin:record.isin,weight:10,current:record,proposed:record,recommendations:[],cheaperClasses:[],missing:false}));

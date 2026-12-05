@@ -17,6 +17,7 @@ const ProposalPortfolio=(()=>{
     function targetRows(){return independent?targets:fundProposalState.rows.map(r=>({record:r.proposed,weight:r.weight}));}
     function changed(){invalidatePortfolioReports();renderFundProposalPortfolio();portfolioWorkflowRefresh();}
     function mode(value){independent=value==='independent';changed();}
+    function reset(){independent=false;targets=[];}
     function importText(){
         try{
             const input=document.getElementById('proposalTargetInput').value.trim(),byIsin=new Map();
@@ -57,5 +58,5 @@ const ProposalPortfolio=(()=>{
         document.getElementById('proposalTargetInput').parentElement.insertAdjacentHTML('beforebegin','<label>Unidad del peso pegado<select id="proposalTargetUnit"><option value="percent">Porcentaje (25 = 25%)</option><option value="fraction">Fracción (0,25 = 25%)</option></select></label>');
         render();
     }
-    return {init,rows,safeRows,originRows,weighted,syncOrigin,targetRows,mode,importText,copy,add,edit,remove,normalize,render,note,get independent(){return independent;}};
+    return {init,rows,safeRows,originRows,weighted,syncOrigin,targetRows,mode,reset,importText,copy,add,edit,remove,normalize,render,note,get independent(){return independent;}};
 })();

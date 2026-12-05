@@ -5636,8 +5636,9 @@
                 const result=findAggregateResult(index),record=fundUniverseState?.isinIndex?.get(normalizeIsin(isin));
                 if(!result||!record)return;
                 const changed=aggregateHasAppliedChange(result);
-                result.originOverride=record;
-                if(!changed){result.currentRecord=record;result.manualCategory=record.category||'';result.manualTer=NaN;result.manualScore=NaN;result.selectedRecommendation='';}
+                const origin=aggregateReferenceRecord(result,record);
+                result.originOverride=origin;
+                if(!changed){result.currentRecord=origin;result.manualCategory=origin.category||'';result.manualTer=NaN;result.manualScore=NaN;result.selectedRecommendation='';}
                 aggregateRecommendationCache.clear();invalidatePortfolioReports();renderAggregateScoringResults();
             }
 
@@ -5650,7 +5651,23 @@
 
             function aggregateOriginNote(result) {
                 const origin=result?.originOverride;
-                return origin?`<div class="text-xs text-slate-600">Origen de datos seleccionado: ${escapeHtml(origin.name)} · ${escapeHtml(origin.isin)}. Posición importada: ${escapeHtml(result.position.isin)}.${origin.manualOverrides?' Métricas de origen ajustadas manualmente.':''} No representa una operación; comprobar equivalencia de clase.</div>`:'';
+                const source=origin?.originSource;
+                return origin?`<div class="text-xs text-slate-600">${source?.mode==='proxy'?`Referencia de datos: ${escapeHtml(source.proxyName)} · ${escapeHtml(source.proxyIsin)}. Métricas aproximadas de otra clase; comprobar equivalencia, divisa, cobertura y costes.`:`Origen de datos seleccionado: ${escapeHtml(origin.name)} · ${escapeHtml(origin.isin)}.`} Posición conservada: ${escapeHtml(result.position.isin)}.${origin.manualOverrides?' Métricas de origen ajustadas manualmente.':''} No representa una operación.</div>`:'';
+            }
+
+            function aggregateReferenceRecord(result,record) {
+                const isin=result.position.isin;
+                return {...record,isin,name:result.position.name||record.name,originSource:record.isin!==isin?{mode:'proxy',proxyIsin:record.originSource?.proxyIsin||record.isin,proxyName:record.originSource?.proxyName||record.name}:record.originSource};
+            }
+
+            function useAggregateChangeAsOrigin(index) {
+                const result=findAggregateResult(index);
+                if(!result||!aggregateHasAppliedChange(result))return;
+                const origin=aggregateReferenceRecord(result,aggregateEffectiveRecord(result));
+                result.originOverride=origin;result.currentRecord=origin;
+                result.selectedRecommendation='';result.reviewDecision='keep';
+                result.manualCategory=origin.category||'';result.manualTer=NaN;result.manualScore=NaN;
+                aggregateRecommendationCache.clear();invalidatePortfolioReports();renderAggregateScoringResults();portfolioWorkflowRefresh();
             }
 
             function editAggregateOriginMetrics(index) {
@@ -5758,19 +5775,18 @@
 
             function useAggregateChangesInIndividualScoring() {
                 if(!aggregateScoringResults.length){alert('Analiza primero las posiciones agregadas.');return;}
-                const rows=aggregateScoringResults.filter(r=>r.included!==false).map(result=>({isin:aggregateEffectiveRecord(result)?.isin||result.position?.isin,weight:result.position?.weight||0})).filter(r=>r.isin&&r.weight>0);
+                const rows=aggregateScoringResults.filter(r=>r.included!==false).map(result=>{const current=aggregateEffectiveRecord(result);return {isin:current?.isin||result.position?.isin,weight:result.position?.weight||0,current};}).filter(r=>r.isin&&r.weight>0);
                 if(!rows.length){alert('No hay posiciones incluidas con peso para trasladar.');return;}
-                setFundPortfolioRows(rows,'posiciones agregadas tras cambios',{manual:true});
-                PortfolioWorkspace.scope='individual';PortfolioWorkspace.step='diagnosis';PortfolioWorkspace.tool='scoring';
-                showPortfolioSubtab('scoring');portfolioWorkflowRefresh();
-                document.getElementById('fundScoringStatus').title='ISIN y pesos efectivos de posiciones agregadas. Los históricos de precios se cargan por separado.';
+                PortfolioWorkspace.scope='initial';PortfolioWorkspace.step='proposal';PortfolioWorkspace.tool='main';
+                InitialAnalysis.loadAggregateRows(rows);portfolioWorkflowRefresh();
+                document.getElementById('fundProposalStatus').insertAdjacentHTML('beforeend','<p>Origen: posiciones agregadas tras cambios, con sus referencias de datos y ajustes manuales. Se conservan los pesos incluidos; revisa el total antes de generar el informe.</p>');
             }
 
             function aggregateChangeBadge(result) {
                 if (!aggregateHasAppliedChange(result)) return '';
                 const original = aggregateStaticRecord(result) || {};
                 const current = result.currentRecord || {};
-                return `<div class="mt-1 inline-flex items-center gap-1 rounded bg-emerald-100 px-2 py-1 text-[11px] font-bold text-emerald-800">Cambio aplicado: ${escapeHtml(original.isin || '-')} -> ${escapeHtml(current.isin || '-')}</div>`;
+                return `<div class="mt-1 inline-flex items-center gap-1 rounded bg-emerald-100 px-2 py-1 text-[11px] font-bold text-emerald-800">Cambio aplicado: ${escapeHtml(original.isin || '-')} -> ${escapeHtml(current.isin || '-')}</div><button type="button" class="initial-origin-button" onclick="useAggregateChangeAsOrigin(${aggregateScoringResults.indexOf(result)})">Usar como referencia del origen (sin operación)</button>`;
             }
 
             async function resolveAggregatePositionMatches(position) {

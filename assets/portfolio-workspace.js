@@ -231,6 +231,7 @@ function portfolioWorkflowRefresh() {
     const steps = w.scope === 'initial' ? ['proposal','metrics','rates','report'] : w.scope === 'individual' ? ['diagnosis','optimizer','frontier','report'] : w.scope === 'screener' ? ['diagnosis'] : ['diagnosis','report'];
     if (!steps.includes(w.step)) w.step = steps[0];
     if (w.scope === 'screener') w.tool = 'screener';
+    if (window.APP_EXCEL_ONLY && w.tool === 'scoring') w.tool = 'main';
     document.querySelectorAll('[data-workspace-panel]').forEach(el => el.hidden = true);
     const show = id => { const el = document.getElementById(id); if (el) { el.hidden = false; el.classList.remove('hidden'); } };
     if(w.scope==='individual'&&w.step==='diagnosis'&&['main','yahoo'].includes(w.tool))show('workspaceIndividualSetup');
@@ -387,12 +388,13 @@ function initializePortfolioWorkspace() {
     unit.dataset.workspaceOnly = 'data';
     const oldNav = document.getElementById('portfolioSubtab-main').parentElement; oldNav.hidden = true;
     const tools = { main:'Evolucion y riesgo', scoring:'Scoring', assets:'Distribucion', funds:'Comparativa fondos', yahoo:'Cartera Yahoo', aggregate:'Posiciones', massive:'Comparador masivo' };
-    document.getElementById('workspaceTools').innerHTML = Object.entries(tools).filter(([key])=>!window.APP_EXCEL_ONLY||key!=='yahoo').map(([key,label]) => `<button data-workspace-tool="${key}">${label}</button>`).join('');
+    document.getElementById('workspaceTools').innerHTML = Object.entries(tools).filter(([key])=>!window.APP_EXCEL_ONLY||!['yahoo','scoring'].includes(key)).map(([key,label]) => `<button data-workspace-tool="${key}">${label}</button>`).join('');
     for (const id of ['portfolioReportPreview','managerReportPreview']) {
         const target = document.getElementById(id); document.getElementById(id === 'portfolioReportPreview' ? 'workspaceIndividualReports' : 'workspaceManagerReports').append(target.parentElement);
     }
     const aggregate = document.getElementById('aggregatePositionsStatus').closest('.grid').parentElement;
     aggregate.id = 'workspaceAggregate'; aggregate.dataset.workspacePanel = ''; aggregate.classList.add('workspace-panel'); root.append(aggregate);
+    aggregate.insertAdjacentHTML('afterbegin','<p class="workspace-status" role="note">Maestro de posiciones agregadas: carga el Excel con las posiciones agregadas y los históricos de sus activos, no la cartera de un cliente particular. Los pesos representan el conjunto de las posiciones importadas.</p>');
     const modelPanel=document.createElement('section');modelPanel.id='workspaceModel';modelPanel.className='workspace-panel';modelPanel.dataset.workspacePanel='';root.append(modelPanel);
     GdcModel.init();
     const gdcInput=document.getElementById('gdcPriorFile');
@@ -418,7 +420,7 @@ function initializePortfolioWorkspace() {
     upload.querySelector('.grid').classList.replace('xl:grid-cols-5','xl:grid-cols-4');
     const comparePanel=document.createElement('section');comparePanel.id='workspacePortfolioCompare';comparePanel.className='workspace-panel';comparePanel.dataset.workspacePanel='';root.append(comparePanel);
     PortfolioCompare.init();
-    document.getElementById('aggregatePositionsTableBody').closest('.mb-5').insertAdjacentHTML('beforebegin','<div class="workspace-tools"><button type="button" onclick="useAggregateChangesInIndividualScoring()"><i class="fa-solid fa-arrow-right" aria-hidden="true"></i> Llevar cartera tras cambios a análisis individual</button></div>');
+    document.getElementById('aggregatePositionsTableBody').closest('.mb-5').insertAdjacentHTML('beforebegin','<div class="workspace-tools"><button type="button" onclick="useAggregateChangesInIndividualScoring()"><i class="fa-solid fa-arrow-right" aria-hidden="true"></i> Llevar cartera tras cambios a Análisis inicial</button></div>');
     root.querySelectorAll('.portfolio-subtab-content').forEach(el => { el.dataset.workspacePanel = ''; el.classList.add('workspace-panel'); });
     const compositionMode = document.createElement('label'); compositionMode.className = 'workspace-context';
     compositionMode.innerHTML = 'Distribucion por <select id="portfolioCompositionMode" onchange="if(loadedPortfolio) renderPortfolioComposition(loadedPortfolio.entries)"><option value="fund">Fondos</option><option value="category">Categorias</option></select>';

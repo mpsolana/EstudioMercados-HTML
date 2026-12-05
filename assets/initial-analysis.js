@@ -48,5 +48,10 @@ const InitialAnalysis = (() => {
     }
     function reset(){const row=fundProposalState.rows.find(r=>r.id===editingId);if(!row)return;const previous=row.current;row.current=fundUniverseState?.isinIndex.get(row.isin)||null;row.missing=!row.current;row.cheaperClasses=findCheaperShareClasses(row.current);row.recommendations=row.current?getBetterFundRecommendations(row.current,5000):[];if(row.proposed===previous)row.proposed=row.current;dialog.close();changed();}
     function useLoadedPortfolio(){if(!fundPortfolioRows.length){alert('Carga primero la cartera scoring en Datos.');return;}const fraction=document.getElementById('fundWeightUnit').value==='fraction';document.getElementById('fundProposalPortfolioInput').value=fundPortfolioRows.map(r=>`${r.isin};${fraction?r.weight/100:r.weight}`).join('\n');analyzeFundProposalPortfolio();portfolioWorkflowRefresh();}
-    return {identify,reconcile,originControl,metricControl,metric,restore,weight,normalize,remove,add,edit,selectProxy,reset,useLoadedPortfolio,close:()=>dialog?.close()};
+    function loadAggregateRows(rows){
+        fundProposalState.rows=rows.map(({isin,weight,current})=>({id:`initial-${++sequence}`,isin,weight,current,proposed:current,recommendations:current?getBetterFundRecommendations(current,5000):[],cheaperClasses:current?findCheaperShareClasses(current):[],missing:!current}));
+        // A new snapshot starts with no additional substitutions or stale independent targets.
+        ProposalPortfolio.reset();changed();
+    }
+    return {identify,reconcile,originControl,metricControl,metric,restore,weight,normalize,remove,add,edit,selectProxy,reset,useLoadedPortfolio,loadAggregateRows,close:()=>dialog?.close()};
 })();
