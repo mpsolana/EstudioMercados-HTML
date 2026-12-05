@@ -5,8 +5,18 @@ const GdcModel=(()=>{
     const indexStatsCache=new Map();
     const sharedCurrent=new Set(),sharedProposal=new Set();
     const classCache=new Map();let classSource;
+    state.transferHistory={GDC:[],GICI:[]};
     function modePrefix(){return state.mode==='GICI'?'GICI':'GDC';}
-    function sourceSignature(){return JSON.stringify({models:state.models,selected:state.selected,date:state.committeeDate,names:state.fundNames,views:state.views,expected:state.expected,rf:state.rfMetrics,score:state.scoreClassByIsin});}
+    function sourceSignature(){return JSON.stringify({models:state.models,selected:state.selected,date:state.committeeDate,names:state.fundNames,views:state.views,expected:state.expected,rf:state.rfMetrics,score:state.scoreClassByIsin,transfers:state.transferHistory[state.mode]});}
+    function aggregateTransferScopes(){snapshotMode();return ['GDC','GICI'].filter(mode=>state.scopes[mode]?.models?.length).map(mode=>({mode,models:state.scopes[mode].models}));}
+    function activeTransferAudit(source){return Object.entries(state.transferHistory).flatMap(([mode,items])=>items.filter(item=>item.source===source&&item.committeeDate===state.committeeDate).map(item=>({...item,mode})));}
+    function previewAggregateTransfer(changes,selected){const source=aggregatePositionsState.fileName||'Posiciones agregadas';return CommitteeTransferCore.plan(aggregateTransferScopes(),changes,fundUniverseState?.isinIndex||new Map(),selected,activeTransferAudit(source));}
+    function applyAggregateTransfer(preview,changes,selected,source){
+        commitPendingEditor();
+        const result=CommitteeTransferCore.apply(aggregateTransferScopes(),preview,changes,fundUniverseState?.isinIndex||new Map(),selected,activeTransferAudit(source)),at=new Date().toISOString();
+        for(const patch of result.patches)for(const transition of patch.transitions)state.transferHistory[patch.mode].push({at,committeeDate:state.committeeDate,source,profile:patch.profile,category:patch.category,...transition});
+        invalidateReport();render();return result;
+    }
     function renderSaveStatus(){
         const box=panel?.querySelector('#gdcSourceSaveStatus');if(!box||typeof SharedData==='undefined')return;
         const role=state.mode.toLowerCase(),loaded=SharedData.state.loaded[role],saved=SharedData.state.saveResults?.[role],folder=SharedData.state.sources.get(loaded?.source)?.name;
@@ -205,6 +215,7 @@ const GdcModel=(()=>{
     function loadWorkbook(workbook,fileName){
         if(state.mode!=='GDC')switchMode('GDC');
         const sheet=findSheet(workbook,['Carteras Modelo']);if(!sheet)return false;
+        state.transferHistory.GDC=[];
         const grid=XLSX.utils.sheet_to_json(workbook.Sheets[sheet],{header:1,defval:null,raw:true});
         state.models=core.parseGrid(grid);state.selected=0;state.source=fileName;state.fundNames={};sharedCurrent.clear();sharedProposal.clear();state.viewHistory=[];state.previousViewDate='';state.previousViews={};state.views={};state.expected={};state.riskFreePct=0;state.rfMetrics={};
         state.benchmarkMeta=benchmarkCategorySheetToMap(workbook,findSheet(workbook,['bench categ','bench category','benchmark categ']));
@@ -397,6 +408,8 @@ const GdcModel=(()=>{
         if(rankSource&&rankSource!==records())invalidateReport();
         panel.querySelector('#gdcModels').innerHTML=state.models.map((item,index)=>`<option value="${index}" ${index===state.selected?'selected':''}>${esc(item.name)}</option>`).join('');
         panel.querySelector('#gdcSource').textContent=state.source?`Benchmark importado: ${state.source}`:'Importa el Excel de cartera modelo con la hoja Carteras Modelo.';
+        const transferStatus=panel.querySelector('#gdcTransferStatus'),log=state.transferHistory[state.mode]||[];
+        if(transferStatus){transferStatus.hidden=!log.length;transferStatus.textContent=log.length?`${log.length} sustituciones registradas desde Posiciones agregadas. Última transferencia: ${new Date(log.at(-1).at).toLocaleString('es-ES')}. Las propuestas y su registro se guardan con «Actualizar archivo de origen» de ${state.mode}.`:'';}
         renderSaveStatus();
         panel.querySelector('#gdcControls').hidden=!selected;panel.querySelector('#gdcBody').innerHTML=selected?selected.rows.map(rowHtml).join(''):'';
         if(!selected)return;
@@ -468,7 +481,7 @@ const GdcModel=(()=>{
         const editionRows=[['Modelo','Categoria GDC','Lado','Orden','ISIN','Peso (%)','Mantener actuales','Compartir actuales','Compartir propuesta']];
         const allocationRows=[['Modelo','Categoria GDC','Peso benchmark (%)','Peso cartera (%)','Tipo activo','Perfil RV']];
         const monthly=[['Modelo','Categoria GDC','ISIN','Peso dentro categoria (%)','Peso categoria cartera (%)','Peso benchmark (%)','Fecha','Nombre fondo']];
-        const usedNames=new Set(['resumen','carteras modelo','gdc estado','gici estado','gdc edicion','gici edicion','gdc parametros','gici parametros','gdc nombres','gici nombres','gdc views','gdc expected','gdc rf','gdc score','gici score','tipo modelo','asignacion']),profileSheets=[];
+        const usedNames=new Set(['resumen','carteras modelo','gdc estado','gici estado','gdc edicion','gici edicion','gdc parametros','gici parametros','gdc nombres','gici nombres','gdc views','gdc expected','gdc rf','gdc score','gici score','gdc transferencias','gici transferencias','tipo modelo','asignacion']),profileSheets=[];
         const tabName=name=>{const base=String(name||'Perfil').replace(/[\\/?*\[\]:]/g,' ').trim().slice(0,26)||'Perfil';let candidate=base,n=2;while(usedNames.has(candidate.toLowerCase()))candidate=`${base.slice(0,26-String(n).length-1)} ${n++}`;usedNames.add(candidate.toLowerCase());return candidate;};
         state.models.forEach(portfolio=>{
             const values=core.allocation(portfolio),band=values.band,inside=band&&values.portfolioRv>=band[0]-1e-6&&values.portfolioRv<=band[1]+1e-6;
@@ -495,6 +508,7 @@ const GdcModel=(()=>{
         summary.push([],['Asignacion por categoria generica · benchmark frente a cartera'],['Perfil','Categoria','Tipo','Benchmark (%)','Cartera (%)','Desviacion (pp)','Barra cartera']);
         state.models.forEach(portfolio=>portfolio.rows.forEach(row=>summary.push([portfolio.name,row.generic,row.assetType,row.weight,row.portfolioWeight,row.portfolioWeight-row.weight,'█'.repeat(Math.round(row.portfolioWeight/2))])));
         add('Resumen',summary);profileSheets.forEach(([name,grid])=>add(name,grid));add('Asignacion',allocationRows);add(`${modePrefix()} Estado`,monthly);add(`${modePrefix()} Edicion`,editionRows);add('Tipo Modelo',[['Tipo','Fecha'],[modePrefix(),date]]);
+        add(`${modePrefix()} Transferencias`,[['Fecha UTC','Archivo origen','Perfil','Categoria','ISIN origen','ISIN destino','Peso dentro categoria (%)','Peso cartera (%)','Fecha comite'],...(state.transferHistory[state.mode]||[]).map(item=>[item.at,item.source,item.profile,item.category,item.from,item.to,item.share,item.portfolioShare,item.committeeDate||''])]);
         const selectedIsins=[...new Set(state.models.flatMap(portfolio=>portfolio.rows.flatMap(row=>[...row.currentPositions,...row.proposedPositions].map(item=>item.isin))))].filter(Boolean);
         add(`${modePrefix()} Score`,[['ISIN contratado','Clase utilizada para score','Score utilizado','Score original','TER contratado (%)','Selección manual','Certeza'],...selectedIsins.map(isin=>{const fund=scoredFund(isin);return [isin,fund?.scoreClassIsin||isin,Number.isFinite(fund?.score)?fund.score:'',Number.isFinite(fund?.scoreOriginal)?fund.scoreOriginal:'',Number.isFinite(fund?.ter)?fund.ter:'',state.scoreClassByIsin[isin]?'Sí':'No',fund?.scoreClassMatch||''];})]);
         const views=core.appendCommitteeViews(state.viewHistory,date,committeeCategories().map(row=>row.generic),state.views);
@@ -522,6 +536,8 @@ const GdcModel=(()=>{
         const typeSheet=findSheet(workbook,['Tipo Modelo']),tag=typeSheet?String(firstValue(committeeRows(workbook,typeSheet)[0]||{},['Tipo'])||'').toUpperCase():'';
         const fileMode=tag==='GICI'||!tag&&Boolean(findSheet(workbook,['GICI Estado']))?'GICI':'GDC';
         if(fileMode!==state.mode){if(fileMode==='GDC'&&state.mode==='GICI')switchMode('GDC');else throw new Error(`Este Excel es de ${fileMode}; selecciona Cartera modelo ${fileMode} antes de importarlo.`);}
+        const transferSheet=findSheet(workbook,[`${modePrefix()} Transferencias`]);
+        state.transferHistory[state.mode]=(transferSheet?committeeRows(workbook,transferSheet):[]).map(item=>({at:String(firstValue(item,['Fecha UTC'])||''),committeeDate:String(firstValue(item,['Fecha comite'])||''),source:String(firstValue(item,['Archivo origen'])||''),profile:String(firstValue(item,['Perfil'])||''),category:String(firstValue(item,['Categoria'])||''),from:normalizeIsin(firstValue(item,['ISIN origen'])),to:normalizeIsin(firstValue(item,['ISIN destino'])),share:Number(firstValue(item,['Peso dentro categoria (%)'])),portfolioShare:Number(firstValue(item,['Peso cartera (%)']))}));
         sharedCurrent.clear();sharedProposal.clear();
         const base=findSheet(workbook,['Carteras Modelo']);
         if(base){
@@ -818,6 +834,7 @@ const GdcModel=(()=>{
         panel=document.getElementById('workspaceModel');if(!panel)return;
         panel.innerHTML=`<div class="workspace-heading"><div><h3>Cartera modelo GDC</h3></div><div class="gdc-mode-tabs" role="group" aria-label="Tipo de cartera modelo"><button type="button" data-gdc-mode="GDC">Cartera modelo GDC</button><button type="button" data-gdc-mode="GICI">Cartera modelo GICI</button></div></div><div class="workspace-tools"><label class="gdc-upload">Importar Excel base <input id="gdcFile" type="file" accept=".xlsx,.xls"></label><label class="gdc-upload">Selección del mes anterior <input id="gdcPriorFile" type="file" accept=".xlsx,.xls"></label><label id="giciImport" class="gdc-upload" hidden>Importar comité GICI <input id="giciPriorFile" type="file" accept=".xlsx,.xls"></label><select id="gdcModels" aria-label="Cartera modelo"></select><button type="button" id="gdcExport"><i class="fa-solid fa-file-excel" aria-hidden="true"></i> Exportar Excel mensual</button><button type="button" id="gdcReport"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> Generar informe</button><button type="button" id="gdcPdf"><i class="fa-solid fa-file-pdf" aria-hidden="true"></i> Descargar PDF</button></div><p id="gdcSource" class="workspace-context"></p><div id="gdcControls"><div class="gdc-risk-controls"><label class="workspace-context">Limite de tracking error anual (%) <input id="gdcMaxTe" type="number" min="0" step="0.1" placeholder="Sin definir"></label><label class="workspace-context"><input id="gdcComparable" type="checkbox"> Confirmo misma divisa y series comparables (distribuciones/ajustes)</label></div><p id="gdcStatus" class="workspace-status" role="status"></p><div id="gdcWeightChart" class="gdc-weight-chart"></div><div class="proposal-chart-scroll"><table class="wide-report-table gdc-selection-table"><thead><tr><th>Categoria y mapeo</th><th>Peso</th><th>Posiciones actuales</th><th>Selección de fondos</th><th>Propuesta</th><th>Peers</th></tr></thead><tbody id="gdcBody"></tbody></table></div></div><div id="gdcReportPreview"></div>`;
         panel.querySelector('.gdc-risk-controls').remove();
+        panel.querySelector('#gdcSource').insertAdjacentHTML('afterend','<p id="gdcTransferStatus" class="workspace-status" role="status" hidden></p>');
         panel.querySelector('#gdcReport').innerHTML='<i class="fa-solid fa-file-lines" aria-hidden="true"></i> Informe perfil';
         panel.querySelector('#gdcPdf').innerHTML='<i class="fa-solid fa-file-pdf" aria-hidden="true"></i> PDF perfil';
         panel.querySelector('#gdcPdf').insertAdjacentHTML('afterend','<button type="button" id="gdcCommitteeReport"><i class="fa-solid fa-table-list" aria-hidden="true"></i> Informe comité</button><button type="button" id="gdcCommitteePdf"><i class="fa-solid fa-file-pdf" aria-hidden="true"></i> PDF comité</button>');
@@ -899,5 +916,5 @@ const GdcModel=(()=>{
         panel.addEventListener('click',event=>{const button=event.target.closest('button');if(!button)return;if(button.dataset.gdcAdd!==undefined)addPosition(Number(button.dataset.gdcAdd));else if(button.dataset.gdcRemove!==undefined){const [index,slot]=button.dataset.gdcRemove.split(':').map(Number);removePosition(index,slot);}});
         render();
     }
-    return {init,loadWorkbook,loadPriorWorkbook,exportExcel,plotForecast,forecastPoints,render,select,current,scoredFund,switchMode,committeeReportHtml,fundCount,rfProfile,benchmarkTickers,setRfMetric,mergeRfMetrics,renderSaveStatus,commitPendingEditor,sourceSignature,state};
+    return {init,loadWorkbook,loadPriorWorkbook,exportExcel,plotForecast,forecastPoints,render,select,current,scoredFund,switchMode,committeeReportHtml,fundCount,rfProfile,benchmarkTickers,setRfMetric,mergeRfMetrics,renderSaveStatus,commitPendingEditor,sourceSignature,aggregateTransferScopes,previewAggregateTransfer,applyAggregateTransfer,state};
 })();

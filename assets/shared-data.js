@@ -257,6 +257,7 @@ const SharedData=(()=>{
    if(GdcModel.state.mode!==mode)throw Error('El tipo de cartera ha cambiado durante el guardado. Vuelve a pulsar Actualizar.');
    const result=GdcModel.exportExcel({returnWorkbook:true,includeHistory:false});if(!result)throw Error('No hay cartera modelo para guardar.');
    const identities={'Asignacion':['Modelo','Categoria GDC'],[mode+' Estado']:['Modelo','Categoria GDC','ISIN'],[mode+' Edicion']:['Modelo','Categoria GDC','Lado','Orden'],[mode+' Parametros']:['Parametro'],[mode+' Score']:['ISIN contratado'],[mode+' Nombres']:['ISIN'],'GDC RF':['Tipo','Identificador'],'GDC Expected':['Tipo','Ticker'],'GDC Views':['Fecha','Categoria GDC'],'Tipo Modelo':['Tipo']};
+   identities[mode+' Transferencias']=['Fecha UTC','Perfil','Categoria','ISIN origen','ISIN destino'];
    for(const name of result.SheetNames){
     const header=XLSX.utils.sheet_to_json(result.Sheets[name],{header:1,range:0})[0]||[],spec={name,replaceRows:true,percentPoints:header.filter(value=>String(value).includes('%')),...(identities[name]?{keys:identities[name]}:{})};
     if(name==='Carteras Modelo'){
