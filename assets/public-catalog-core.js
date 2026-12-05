@@ -5,8 +5,9 @@
  function sheets(names){
   const categories=names.find(n=>['categorizacion','categoria','categorias'].includes(key(n))),yahoo=names.find(n=>['yahoo tickers','tickers yahoo','yahoo finance','yahoo'].includes(key(n)));
   if(!categories||!yahoo)throw Error('El catálogo necesita las hojas Categorización y Yahoo tickers.');
-  const extra=names.filter(n=>![categories,yahoo].includes(n));
-  if(extra.length)throw Error('Este libro contiene otras hojas. Exporta «Catálogo de mercados» desde GP APP o utiliza un Excel que contenga únicamente Categorización y Yahoo tickers.');
+  const auxiliary=new Set(['renta fija','limites rv','fondos santalucia','criterios de clasificacion']);
+  const extra=names.filter(n=>![categories,yahoo].includes(n)&&!auxiliary.has(key(n)));
+  if(extra.length)throw Error('Este libro contiene otras hojas no admitidas. Usa Categorizacion_carteras o exporta «Catálogo de mercados» desde GP APP. No cargues libros con datos de clientes.');
   return {categories,yahoo};
  }
  function records(matrix){

@@ -14,7 +14,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
    assert.deepEqual(errors,[],edition+' initial errors');
    const sections=await page.locator('.app-section').evaluateAll(nodes=>nodes.map(n=>n.id));
    if(edition==='web'){
-    assert.deepEqual(sections,['section-mercados','section-cartera','section-individual','section-valoraciones','section-macro']);
+    assert.deepEqual(sections,['section-mercados','section-cartera','section-individual','section-valoraciones','section-macro','section-descargas']);
     assert.equal(await page.locator('input[type=file]').count(),1);assert.equal(await page.locator('#publicCatalogFile').count(),1);
     assert.equal(await page.evaluate(()=>typeof SharedData),'undefined');assert.equal(await page.evaluate(()=>typeof OverviewPanel),'undefined');
     assert.equal(await page.evaluate(()=>typeof loadPortfolioSeries),'undefined');
@@ -26,7 +26,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     assert.ok(await page.locator('#section-mercados .js-plotly-plot').count());
     // Export path with deterministic public data; no private modules are present.
     await page.evaluate(()=>{MarketData.prices=async ticker=>{MarketData.metadata.set(ticker,{currency:'EUR',priceType:'adjusted-close',name:ticker});return [{date:new Date('2025-01-01'),price:100},{date:new Date('2025-02-01'),price:102}];};});
-    const download=page.waitForEvent('download');await page.locator('#gpDownloadPrices').click();const file=await download;await file.saveAs(path.resolve(__dirname,'../test-results/public-prices.json'));
+    await page.locator('#section-btn-descargas').click();await page.locator('#gpConsultPrices').click();await page.waitForFunction(()=>!document.getElementById('gpDownloadPrices').disabled);
+    const download=page.waitForEvent('download');await page.locator('#gpDownloadPrices').click();const file=await download;await file.saveAs(path.resolve(__dirname,'../test-results/public-prices.xlsx'));
    }else{
     assert.deepEqual(sections,['section-panel','section-cartera','section-ayuda','section-individual']);
     assert.equal(await page.evaluate(()=>typeof loadMarketsData),'undefined');assert.equal(await page.evaluate(()=>typeof fetchOpenFigiJson),'function');

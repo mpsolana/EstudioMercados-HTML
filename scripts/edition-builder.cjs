@@ -17,12 +17,12 @@ function build(edition){
  walk(doc,node=>{if(node.tagName==='script'&&!attr(node,'src')){const text=node.childNodes[0]?.value||'';scripts.push({text,ast:acorn.parse(text,{ecmaVersion:'latest'})});remove(node);}});
  if(!local){
   publicAssets.add('rate-sensitivity.js');
-  for(const name of ['company-fundamentals-core.js','individual-valuation.js','company-fundamentals-view.js','simulation-engine.js','multi-asset-compare.js','portfolio-compare-core.js','portfolio-workspace.css','public-catalog-core.js','public-market-catalog.js','public-portfolio-core.js','public-portfolios.js','public-markets.css'])publicAssets.add(name);
+  for(const name of ['company-fundamentals-core.js','individual-valuation.js','company-fundamentals-view.js','simulation-engine.js','multi-asset-compare.js','portfolio-compare-core.js','portfolio-workspace.css','public-catalog-core.js','public-market-catalog.js','public-download-core.js','public-portfolio-core.js','public-portfolios.js','public-markets.css'])publicAssets.add(name);
   const portfolio=find(doc,'section-cartera');portfolio.childNodes=[];append(portfolio,'<div class="container mx-auto p-4 lg:p-6" id="publicPortfolioRoot"></div>');
   append(head,'<script>window.APP_PUBLIC_MARKETS=true;</script>');
   const anchor=find(doc,'marketsContent').childNodes.find(n=>n.tagName==='div');append(anchor,'<p id="marketLoadingStatus" role="status" aria-live="polite"></p>');
  }
- const allowed=local?['panel','individual','cartera','ayuda']:['mercados','valoraciones','macro','individual','cartera'];
+ const allowed=local?['panel','individual','cartera','ayuda']:['mercados','valoraciones','macro','individual','cartera','descargas'];
  for(const name of ['panel','individual','cartera','ayuda','mercados','valoraciones','macro'])if(!allowed.includes(name)){remove(find(doc,'section-'+name));remove(find(doc,'section-btn-'+name));}
  // No hidden private sections or dormant private import inputs in the web artifact.
  if(!local)walk(doc,n=>{if(n.tagName==='input'&&attr(n,'type')==='file')remove(n);});
@@ -41,14 +41,15 @@ function build(edition){
   if(local?onlineAssets.has(file):!publicAssets.has(file)&&!file.startsWith('vendor/'))remove(node);
  });
  const entryAssets=local?['excel-data-context.js','excel-analysis.js']:['price-exchange-core.js','edition-web.js'];
- if(!local){for(const file of ['public-catalog-core.js','public-market-catalog.js','public-portfolio-core.js','public-portfolios.js'])append(head,`<script defer src="assets/${file}"></script>`);append(head,'<link rel="stylesheet" href="assets/public-markets.css">');}
+ if(!local){for(const file of ['public-catalog-core.js','public-market-catalog.js','public-download-core.js','public-portfolio-core.js','public-portfolios.js'])append(head,`<script defer src="assets/${file}"></script>`);append(head,'<link rel="stylesheet" href="assets/public-markets.css">');}
  for(const file of entryAssets)append(head,`<script ${file.startsWith('edition-')||file==='excel-analysis.js'?'defer':''} src="assets/${file}"></script>`);
  const nav=find(doc,'section-btn-'+(local?'panel':'mercados'))?.parentNode;
  if(!local){append(body,`<div id="gpExchange" style="background:white;border-top:1px solid #cbd5e1;padding:20px;max-width:1400px;margin:20px auto;color:#173b63">
  <h2 style="font-size:20px;font-weight:700">${local?'Históricos públicos importados':'Descargar históricos para GP APP Local'}</h2>
  ${local?'<p>Importa únicamente el archivo de precios descargado en GP APP Mercados. Los Excel de clientes se cargan en Panel de control. Esta edición no realiza consultas online.</p><label>Archivo de precios (.json) <input id="gpPriceFile" type="file" accept=".json,application/json"></label><p id="gpPriceStatus" role="status" aria-live="polite">Sin archivo de precios importado.</p><details><summary>Históricos disponibles, fechas y divisas</summary><ul id="gpPriceList"></ul></details>':'<p>Consulta solo datos públicos. No introduzcas nombres de clientes, cuentas, posiciones ni importes. La fecha final es exclusiva según Yahoo; el archivo indica las fechas efectivamente disponibles.</p><label>Tickers públicos (separados por espacios)<textarea id="gpPublicTickers" rows="2" style="display:block;border:1px solid #94a3b8;width:100%;padding:8px">^GSPC ^STOXX50E ^VIX CL=F ^IRX EURUSD=X</textarea></label><div style="display:flex;gap:16px;flex-wrap:wrap;margin:12px 0"><label>Desde <input id="gpPublicStart" type="date"></label><label>Hasta <input id="gpPublicEnd" type="date"></label><button id="gpDownloadPrices" style="background:#204f78;color:white;padding:8px 16px">Descargar precios</button></div><p id="gpDownloadStatus" role="status" aria-live="polite">Este archivo contiene únicamente históricos públicos.</p>'}</div>`);
  // Put the exchange controls before the content so imports/downloads have an obvious entry point.
- const exchange=find(doc,'gpExchange');remove(exchange);exchange.tagName='section';exchange.nodeName='section';const marketContent=find(doc,'marketsContent');marketContent.childNodes.unshift(exchange);exchange.parentNode=marketContent;}
+ const exchange=find(doc,'gpExchange');remove(exchange);exchange.tagName='section';exchange.nodeName='section';append(body,'<section id="section-descargas" class="app-section"></section>');const downloadSection=find(doc,'section-descargas');downloadSection.childNodes.push(exchange);exchange.parentNode=downloadSection;
+ append(nav,'<button id="section-btn-descargas" class="top-nav-btn" onclick="switchSection(\'descargas\')">Descarga de datos</button>');}
  if(nav&&!local)append(nav,'<span style="padding:16px;color:#526b83;font-size:12px;white-space:nowrap">GP APP · Mercados</span>');
  let nodes=[];scripts.forEach((script,index)=>{for(const node of script.ast.body){if(node.type==='FunctionDeclaration'||node.type==='VariableDeclaration')nodes.push({node,text:script.text.slice(node.start,node.end),index});else if(!local&&index===3)nodes.push({node,text:script.text.slice(node.start,node.end),index});}});
  const overrides={

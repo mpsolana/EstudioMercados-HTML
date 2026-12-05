@@ -6635,10 +6635,13 @@
 
             async function loadAssetAllocationFromMarkets(kind = 'assets') {
                 document.getElementById('assetAllocationSource').innerText = 'Cargando Mercados...';
-                const list = kind === 'indices' ? marketIndices : assetClasses;
+                let list = kind === 'indices' ? marketIndices : typeof PublicMarketCatalog !== 'undefined' ? PublicMarketCatalog.available() : assetClasses;
                 const dataDict = kind === 'indices' ? globalIndicesData : globalAssetsData;
                 const hasData = list.some(a => (dataDict[a.s] || []).length > 24);
-                if (!hasData) await loadMarketsData();
+                if (!hasData) {
+                    await loadMarketsData();
+                    list = kind === 'indices' ? marketIndices : typeof PublicMarketCatalog !== 'undefined' ? PublicMarketCatalog.available() : assetClasses;
+                }
                 const series = {};
                 const labels = {};
                 list.forEach(a => {

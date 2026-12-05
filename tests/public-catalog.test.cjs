@@ -5,6 +5,7 @@ test('public catalog joins names, types and categories to Yahoo tickers by ISIN 
  assert.deepEqual(result.items.map(item=>[item.s,item.n,item.category]),[['BBB','Bonos','RF EUROPA'],['AAA','Nombre correcto','RV GLOBAL']]);assert.equal(result.issues.length,1);
  assert.throws(()=>catalog.sheets(['Categorización','Yahoo tickers','Control DNI & TEST']),/otras hojas/);
  assert.equal(catalog.sheets(['Categorización','Yahoo tickers']).categories,'Categorización');
+ assert.equal(catalog.sheets(['Categorización','Yahoo finance','Renta fija','Limites RV','Fondos Santalucia','Criterios de clasificación']).yahoo,'Yahoo finance');
  const date=new Date();assert.equal(catalog.hasPrices([{date,price:1},{date,price:NaN}]),false);
 });
 test('public catalog reports contradictory proxies and collapses shared tickers without double counting',()=>{
