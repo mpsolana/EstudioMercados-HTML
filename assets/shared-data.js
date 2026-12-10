@@ -11,6 +11,7 @@ const SharedData=(()=>{
  function readError(error){return ['NotFoundError','NotReadableError','InvalidStateError'].includes(error?.name)?'No disponible para lectura. Comprueba que OneDrive lo tenga descargado en este equipo.':error?.message||'No se pudo leer el Excel.';}
  function scanResult(source){
   const items=state.candidates.filter(item=>item.source===source),recognized=items.filter(item=>item.role).length,failed=items.filter(item=>item.error).length;
+  if(!items.length&&source==='bloomberg')return 'Selecciona el archivo Traspaso Bloomberg.xlsx.';
   if(!items.length)return `No se han encontrado Excel .xlsx o .xls directamente en esta carpeta. Selecciona ${source==='control'?'Dia Dia GDC & Gestión Pasiva/Dia Dia':'Comités/BBDD'}, no una carpeta superior: no se recorren subcarpetas.`;
   if(!recognized)return `${items.length} Excel encontrados, ninguno reconocido.${failed?` ${failed} no se pudieron leer; consulta el detalle inferior.`:' Consulta los formatos no compatibles en el detalle inferior.'}`;
   return `${items.length} Excel encontrados · ${recognized} ${recognized===1?'reconocido':'reconocidos'}${failed?` · ${failed} no se pudieron leer`:''}. Revisa los desplegables y pulsa «Cargar selección» para incorporarlos al programa.`;
@@ -37,6 +38,7 @@ const SharedData=(()=>{
   if(role==='universe')valid=sheetRowsFromHeader(book,findSheet(book,['Ranking Completo']),8).some(row=>normalizeIsin(fundCol(row,['ISIN']))&&String(fundCol(row,['Name'])||'').trim());
   if(role==='approved')valid=book.SheetNames.some(name=>rowsByDetectedHeader(book.Sheets[name],['isin','nombre']).some(row=>normalizeIsin(looseRowValue(row,['ISIN']))&&String(looseRowValue(row,['Nombre'])||'').trim()));
   if(role==='master')valid=book.SheetNames.some(name=>parseFundPortfolioRows(sheetRows(book,name)).length>0);
+  if(role==='bloomberg')BloombergPositions.read(book);
   if(!valid)throw Error(`${core.roles[role]}: el formato se reconoce, pero no hay registros válidos. No se ha iniciado la carga.`);
  }
  function render(){
@@ -48,18 +50,22 @@ const SharedData=(()=>{
    <div class="shared-data-actions"><button data-pick="bbdd">Vincular BBDD</button><button data-pick="control">Vincular Control DNI</button><button data-action="refresh">Actualizar</button><button data-action="files">Elegir archivos</button><button data-action="load" class="shared-data-primary">Cargar selección</button><button data-action="load-control">Cargar solo Control DNI</button></div>
    <p class="shared-data-status" role="status" aria-live="polite">${esc(state.notice)}</p>
    <button type="button" class="shared-data-manual" data-action="manual-folder" ${manualSource?'':'hidden'}>Elegir carpeta de ${manualSource==='control'?'Control DNI':'BBDD'} para lectura</button>
-   <div class="shared-data-sources">${[...state.sources].map(([id,source])=>`<span>${id==='bbdd'?'BBDD':'Control DNI'}: <strong>${esc(source.name)}</strong> · ${source.handle?'carpeta vinculada':'selección manual'}</span>`).join('')}</div>
+   <div class="shared-data-sources">${[...state.sources].map(([id,source])=>`<span>${id==='control'?'Control DNI':id==='bloomberg'?'Bloomberg':'BBDD'}: <strong>${esc(source.name)}</strong> · ${source.handle?'carpeta vinculada':'selección manual'}</span>`).join('')}</div>
    ${state.candidates.length?`<div class="shared-data-table"><table><thead><tr><th>Datos</th><th>Archivo a cargar</th><th>Modificado en este equipo¹</th><th>Estado</th></tr></thead><tbody>${core.order.filter(role=>groups[role].length).map(role=>{
     const options=groups[role],item=options.find(row=>row.id===state.selection[role]),loaded=state.loaded[role];
     const status=item?(core.sameVersion(item,loaded)?'Cargado · '+loaded.sha256.slice(0,10):'Pendiente de cargar'):'Elige un archivo';
-    return `<tr><th>${esc(core.roles[role])}</th><td><select aria-label="${esc(core.roles[role])}" data-role="${role}"><option value="">${options.length>1?'Varios candidatos: selecciona uno':'No cargar'}</option>${options.map(row=>`<option value="${esc(row.id)}" ${row.id===state.selection[role]?'selected':''}>${esc(row.file.name)} (${row.source==='control'?'Control DNI':'BBDD'})</option>`).join('')}</select></td><td>${item?esc(stamp(item.file.lastModified)):'—'}</td><td>${esc(status)}</td></tr>`;
+    return `<tr><th>${esc(core.roles[role])}</th><td><select aria-label="${esc(core.roles[role])}" data-role="${role}"><option value="">${options.length>1?'Varios candidatos: selecciona uno':'No cargar'}</option>${options.map(row=>`<option value="${esc(row.id)}" ${row.id===state.selection[role]?'selected':''}>${esc(row.file.name)} (${row.source==='control'?'Control DNI':row.source==='bloomberg'?'Bloomberg':'BBDD'})</option>`).join('')}</select></td><td>${item?esc(stamp(item.file.lastModified)):'—'}</td><td>${esc(status)}</td></tr>`;
    }).join('')}</tbody></table></div>`:''}
    <label class="shared-data-confirm"><input type="checkbox" id="sharedMasterEur" ${state.masterEur?'checked':''}> Si cargo el Maestro, confirmo que todos sus históricos están expresados en EUR.</label>
    <details><summary>Cómo se reconocen los archivos y cómo actualizar</summary><p>Se revisan hojas y cabeceras: Ranking Completo (ISIN, Name, Score), Fondos de terceros (ISIN, Nombre y categoría), Maestro (pesos y precios), estados GDC/GICI, Categorización, posiciones (cuenta, ISIN y contravalor EUR), saldos (cuenta, divisa y saldo) y Control DNI (cuenta y perfil en sus columnas habituales). El nombre orienta; no sustituye la validación del formato.</p><p>Selecciona <strong>Comités/BBDD</strong> y, por separado, <strong>Dia Dia GDC &amp; Gestión Pasiva/Dia Dia</strong>. Solo se leen los Excel de primer nivel, sin subcarpetas ni archivos temporales. Los botones «Guardar cambios» y «Actualizar archivo de origen» escriben únicamente tras obtener permiso de escritura. Los formatos desconocidos se omiten y se indican abajo.</p><p>¹ La fecha de modificación no es la fecha financiera del contenido. Comprueba que OneDrive ha terminado de sincronizar antes de revisar cambios. Si aparece más de un archivo del mismo tipo, elige el válido; no se decide por la fecha del nombre.</p><p>«Actualizar» vuelve a leer las carpetas vinculadas, pero no sustituye el análisis. Pulsa «Cargar selección» para aplicar lo elegido. Si tu navegador usa selección manual, vuelve a seleccionar los archivos para actualizar. El permiso y la selección duran esta sesión. El identificador SHA-256 permite comparar la misma copia entre compañeros; no certifica que SharePoint esté sincronizado.</p><p>Los saldos en otras divisas requieren los tipos de cambio del panel. Los cambios hechos dentro de la aplicación siguen en memoria y se guardan mediante las exportaciones existentes. La publicación compartida de parametrizaciones se incorporará en una fase posterior.</p></details>
    ${state.batch?`<p class="shared-data-version">Última carga completa desde carpetas: ${esc(state.batch)}. Las importaciones manuales posteriores pueden modificar el análisis.</p>`:''}
    ${state.candidates.some(row=>!row.role)?`<details ${state.candidates.some(row=>row.error)?'open':''}><summary>Archivos no reconocidos (${state.candidates.filter(row=>!row.role).length})</summary><p>${state.candidates.filter(row=>!row.role).map(row=>esc(row.file.name)+' · '+esc(row.error?row.reason:'Formato no compatible con las fuentes admitidas.')).join('<br>')}</p></details>`:''}
-   <input type="file" id="sharedFiles" accept=".xls,.xlsx" multiple hidden><input type="file" id="sharedFolder" webkitdirectory multiple hidden>`;
+   <input type="file" id="sharedFiles" accept=".xls,.xlsx" multiple hidden><input type="file" id="sharedFolder" webkitdirectory multiple hidden><input type="file" id="sharedBloomberg" data-source="bloomberg" accept=".xlsx" hidden>`;
   const exportCatalog=document.createElement('button');exportCatalog.type='button';exportCatalog.dataset.action='export-catalog';exportCatalog.textContent='Exportar catálogo de mercados';host.querySelector('.shared-data-actions').append(exportCatalog);
+  const bloomberg=document.createElement('button');
+  bloomberg.type='button';bloomberg.textContent='Elegir Excel Bloomberg';
+  bloomberg.addEventListener('click',()=>host.querySelector('#sharedBloomberg').click());
+  host.querySelector('.shared-data-actions').append(bloomberg);
   host.querySelectorAll('button,select').forEach(el=>el.disabled=state.busy);
  }
  async function scan(source,files){
@@ -74,7 +80,8 @@ const SharedData=(()=>{
     if(file.readError)throw file.readError;
     const buffer=await timed(file.arrayBuffer(),'La lectura está tardando demasiado. Comprueba que el Excel esté descargado en OneDrive y vuelve a intentarlo.'),sha256=await digest(buffer),previous=state.candidates.find(item=>item.id===id&&item.sha256===sha256);
     if(previous){next.push({...previous,file});continue;}
-    const book=XLSX.read(buffer,{type:'array',sheetRows:12});next.push({id,source,file,sha256,role:core.classify(summary(book),file.name)});
+    const book=XLSX.read(buffer,{type:'array',sheetRows:12}),role=core.classify(summary(book),file.name);
+    next.push({id,source,file,sha256,role:source==='bloomberg'&&role!=='bloomberg'?null:role});
    }catch(error){next.push({id,source,file,role:null,error:true,reason:readError(error)});}
   }
   state.candidates=[...state.candidates.filter(row=>row.source!==source),...next];
@@ -161,6 +168,11 @@ const SharedData=(()=>{
      if(item.role==='positions')await importAggregatePositionsFile(item.file);
      if(item.role==='balances')await OverviewPanel.importBalances(item.file);
      if(item.role==='control')await OverviewPanel.importControl(item.file);
+     if(item.role==='bloomberg'){
+      OverviewPanel.state.bloomberg=BloombergPositions.read(book,item.file.name);
+      OverviewPanel.state.bloombergStatus='';
+      OverviewPanel.render();
+     }
      });
      const source=state.sources.get(item.source);if(state.saveResults)delete state.saveResults[item.role];state.loaded[item.role]={sha256:item.sha256,name:item.file.name,id:item.id,source:item.source,handle:source?.handle?await source.handle.getFileHandle(item.file.name):null,at:Date.now(),...(item.role==='categories'?{rfKeys:rfKeys(book)}:{})};completed++;
     }catch(error){delete state.loaded[item.role];throw Error(`Carga incompleta: ${completed}/${staged.length} archivos aplicados. Falló ${core.roles[item.role]}. ${error.message} Revisa los datos antes de analizar.`);}finally{window.SharedWorkbookCache.delete(item.file);}
@@ -269,6 +281,17 @@ const SharedData=(()=>{
    return book;
   },specs);for(const key of views)OverviewPanel.categorySaved(key,message);return message;
  }
+ async function saveBloomberg(isins){
+  const specs=[];
+  let additions;
+  const message=await save('bloomberg',original=>{
+   additions=BloombergPositions.additions(original,isins);
+   specs.push({name:additions.name,appendCells:additions.cells});
+   return {Sheets:{}};
+  },specs);
+  for(const entry of additions.cells)OverviewPanel.state.bloomberg.queued.add(entry.value);
+  return additions.cells.length?`${additions.cells.length} ISIN añadidos en «${additions.name}». Actualiza Bloomberg en Excel, copia los resultados a «posis valores» y recarga el archivo.`:message;
+ }
  async function saveModel(){
   GdcModel.commitPendingEditor();
   const mode=GdcModel.state.mode,specs=[],book=original=>{
@@ -294,7 +317,7 @@ const SharedData=(()=>{
   host.addEventListener('change',event=>{
    if(event.target.id==='sharedMasterEur'){state.masterEur=event.target.checked;return;}
    if(event.target.dataset.role){state.selection[event.target.dataset.role]=event.target.value;state.explicit.add(event.target.dataset.role);render();return;}
-   if(!['sharedFiles','sharedFolder'].includes(event.target.id))return;
+   if(!['sharedFiles','sharedFolder','sharedBloomberg'].includes(event.target.id))return;
    const input=event.target,source=input.dataset.source||'bbdd';
    const selected=[...input.files],name=selected[0]?.webkitRelativePath?.split('/')[0]||'Archivos elegidos';
    const files=selected.filter(file=>!file.webkitRelativePath||file.webkitRelativePath.split('/').length===2);
@@ -308,5 +331,5 @@ const SharedData=(()=>{
   });
  }
  document.addEventListener('DOMContentLoaded',init);
- return {state,scan,refresh,load,register,save,saveCategoryView,saveModel};
+ return {state,scan,refresh,load,register,save,saveCategoryView,saveBloomberg,saveModel};
 })();

@@ -9,5 +9,6 @@ const artifact=build('local');copyAssets(output,artifact.assets);
 fs.copyFileSync(path.join(root,'local.html'),path.join(output,'local.html'));
 fs.copyFileSync(path.join(root,'README.local.md'),path.join(output,'LEEME.md'));
 fs.copyFileSync(path.join(root,'README.editions.md'),path.join(output,'Dos versiones GP APP.md'));
-fs.copyFileSync(path.join(root,'scripts/Crear acceso GP APP.vbs'),path.join(output,'Crear acceso GP APP.vbs'));
+const shortcut=fs.readFileSync(path.join(root,'scripts/Crear acceso GP APP.vbs'),'utf8');
+fs.writeFileSync(path.join(output,'Crear acceso GP APP.vbs'),shortcut.replace('@VERSION@',require('./local-version.json').version));
 console.log('Local package prepared in local-release. Distribute the entire folder.');

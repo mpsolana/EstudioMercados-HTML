@@ -31,7 +31,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     assert.deepEqual(sections,['section-panel','section-cartera','section-ayuda','section-individual']);
     assert.equal(await page.evaluate(()=>typeof loadMarketsData),'undefined');assert.equal(await page.evaluate(()=>typeof fetchOpenFigiJson),'function');
     assert.equal(await page.locator('#gpExchange,#gpPriceFile').count(),0);
-    assert.equal(await page.title(),'GP APP');
+    assert.equal(await page.title(),'GP APP v'+require('../scripts/local-version.json').version);
     for(const name of ['vix','oil','rates','correlation'])assert.equal(await page.locator('#tab-'+name+',#content-'+name).count(),0);
     assert.equal(await page.locator('[data-workspace-tool=yahoo],#individualComparePanel,#portfolioCompareYahooTicker').count(),0);
     await page.evaluate(async()=>{

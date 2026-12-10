@@ -14,11 +14,12 @@ const WorkbookSourcePatch=(()=>{
   const book=xml(text('xl/workbook.xml')),rels=xml(text('xl/_rels/workbook.xml.rels')),types=xml(text('[Content_Types].xml'));
   const sheets=nodes(book,'sheet'),relList=nodes(rels,'Relationship'),edits=[];let changes=0;
   for(const spec of specs){
-   const generated=updated.Sheets[spec.name];if(!generated)continue;
-   const grid=XLSX.utils.sheet_to_json(generated,{header:1,defval:null,raw:true,range:0});
+   const generated=updated.Sheets[spec.name];if(!generated&&!spec.appendCells)continue;
+   const grid=spec.appendCells?[]:XLSX.utils.sheet_to_json(generated,{header:1,defval:null,raw:true,range:0});
    const sheet=sheets.find(item=>key(item.getAttribute('name'))===key(spec.name));let doc,filename,sourceSheet;
    if(sheet){const relation=relList.find(item=>item.getAttribute('Id')===sheet.getAttributeNS(rns,'id'));if(!relation)throw Error('Relación de hoja no válida.');filename=path(relation.getAttribute('Target'));doc=xml(text(filename));sourceSheet=original.Sheets[sheet.getAttribute('name')];}
    else{
+    if(spec.appendCells)throw Error('No se encuentra la hoja de Bloomberg que debe recibir los ISIN.');
     let number=1;while(zip[`xl/worksheets/sheet${number}.xml`])number++;filename=`xl/worksheets/sheet${number}.xml`;
     doc=xml(`<worksheet xmlns="${ns}"><dimension ref="A1"/><sheetData/></worksheet>`);
     const newSheet=book.createElementNS(ns,'sheet'),id='rIdLocal'+number;newSheet.setAttribute('name',spec.name);newSheet.setAttribute('sheetId',String(Math.max(0,...sheets.map(item=>Number(item.getAttribute('sheetId'))))+1));newSheet.setAttributeNS(rns,'r:id',id);nodes(book,'sheets')[0].append(newSheet);sheets.push(newSheet);
@@ -68,6 +69,18 @@ const WorkbookSourcePatch=(()=>{
     }
     if(!old){const after=[...row.children].filter(item=>item.localName==='c').find(item=>XLSX.utils.decode_cell(item.getAttribute('r')).c>c);row.insertBefore(cell,after||null);cells.set(address,cell);}changes++;edits.push({sheet:sheet?.getAttribute('name')||spec.name,address,value:value===null||value===undefined||value===''?null:typeof value==='number'?value:String(value)});
    };
+   if(spec.appendCells){
+    for(const {address,value} of spec.appendCells){
+     const {r,c}=XLSX.utils.decode_cell(address);
+     if(c!==0||r<3)throw Error('Los ISIN solo se añaden a la columna A bajo la cabecera.');
+     if(nodes(cells.get(address)||data.ownerDocument.createElementNS(ns,'c'),'f').length)throw Error(`La celda ${address} contiene una fórmula.`);
+     write(r,c,value,'ISIN');
+     const dimension=nodes(doc,'dimension')[0];
+     if(dimension){const range=XLSX.utils.decode_range(dimension.getAttribute('ref'));if(r>range.e.r){range.e.r=r;dimension.setAttribute('ref',XLSX.utils.encode_range(range));}}
+    }
+    if(spec.appendCells.length)put(filename,doc);
+    continue;
+   }
    let lastRow=Math.max(0,originalGrid.length-1);const visited=new Set();
    grid.forEach((row,index)=>{const dest=index===0?0:spec.keys&&sourceSheet?(rowLookup.get(rowKey(row,targetKeys))??++lastRow):index;visited.add(dest);headers.forEach((header,col)=>{if(index===0&&spec.keys&&sourceSheet&&columns[col]<existingHeaders.length)return;write(dest,columns[col],row[col]??null,header,generated[XLSX.utils.encode_cell({r:index,c:col})]?._sourceKeep,row);});});
    if(spec.replaceRows)for(let row=1;row<originalGrid.length;row++)if(!visited.has(row))headers.forEach((header,col)=>write(row,columns[col],null,header));
@@ -82,6 +95,7 @@ const WorkbookSourcePatch=(()=>{
    }
    put(filename,doc);
   }
+  if(specs.every(spec=>spec.appendCells))return {bytes:changes?fflate.zipSync(zip,{level:6}):new Uint8Array(bytes),changes,edits};
   // Excel rebuilds formula caches; do not retain references to overwritten formulas.
   if(zip['xl/calcChain.xml']){delete zip['xl/calcChain.xml'];nodes(rels,'Relationship').filter(item=>/\/calcChain$/.test(item.getAttribute('Type'))).forEach(item=>item.remove());nodes(types,'Override').filter(item=>item.getAttribute('PartName')==='/xl/calcChain.xml').forEach(item=>item.remove());}
   let calc=nodes(book,'calcPr')[0];if(!calc){calc=book.createElementNS(ns,'calcPr');book.documentElement.append(calc);}calc.setAttribute('fullCalcOnLoad','1');calc.setAttribute('forceFullCalc','1');

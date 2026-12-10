@@ -1,12 +1,13 @@
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.SharedDataCore=api;})(typeof globalThis!=='undefined'?globalThis:this,()=>{
  'use strict';
  const key=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\+/g,' plus ').replace(/%/g,' pct ').replace(/[^a-z0-9]+/g,' ').trim();
- const roles={universe:'Universo de fondos',approved:'Fondos aprobados · Fondos de terceros',master:'Maestro de cartera',gdc:'Cartera modelo GDC',gici:'Cartera modelo GICI',categories:'Categorización',positions:'Posiciones',balances:'Saldos',control:'Clientes · Control DNI'};
- const order=['universe','approved','master','gdc','gici','categories','positions','balances','control'];
+ const roles={universe:'Universo de fondos',approved:'Fondos aprobados · Fondos de terceros',master:'Maestro de cartera',gdc:'Cartera modelo GDC',gici:'Cartera modelo GICI',categories:'Categorización',positions:'Posiciones',balances:'Saldos',control:'Clientes · Control DNI',bloomberg:'Traspaso Bloomberg'};
+ const order=['universe','approved','master','gdc','gici','categories','positions','balances','control','bloomberg'];
  function classify(sheets,fileName=''){
   const named=name=>sheets.find(sheet=>key(sheet.name)===key(name));
   const headers=(sheet,groups)=>sheet?.rows?.some(row=>{const cells=new Set(row.map(key));return groups.every(group=>group.some(header=>cells.has(key(header))));});
   const any=groups=>sheets.some(sheet=>headers(sheet,groups));
+  if([named('posis'),named('posis valores')].every(sheet=>key(sheet?.rows?.[2]?.[0])==='isin'))return 'bloomberg';
   // Committees contain prices too: test their dedicated state before a generic master.
   if(named('Carteras Modelo')&&named('GICI Estado'))return 'gici';
   if(named('Carteras Modelo')&&named('GDC Estado'))return 'gdc';

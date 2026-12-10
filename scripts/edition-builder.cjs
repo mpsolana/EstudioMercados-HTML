@@ -54,7 +54,7 @@ function build(edition){
  const overrides={
   switchSection:`function switchSection(name){if(!${JSON.stringify(allowed)}.includes(name))return;document.querySelectorAll('.app-section').forEach(n=>n.classList.toggle('active',n.id==='section-'+name));document.querySelectorAll('.top-nav-btn').forEach(n=>n.classList.toggle('active',n.id==='section-btn-'+name));${local?"if(name==='panel')OverviewPanel.render();":"if(name==='macro'&&!Object.keys(macroRawData).length&&!document.getElementById('macroLoadBtn')?.disabled)loadMacroData();"}setTimeout(()=>window.dispatchEvent(new Event('resize')),120);}`,
   updateStatus:`function updateStatus(message){const node=document.getElementById('statusText')||document.getElementById('gpDownloadStatus');if(node)node.textContent=message;}`,
-  updateVersionTimestamp:`function updateVersionTimestamp(){document.title='${local?'GP APP':'GP APP · Mercados'}';const node=document.getElementById('versionLabel');if(node)node.textContent='${local?'GP APP':'GP APP · Mercados'}';}`
+  updateVersionTimestamp:`function updateVersionTimestamp(){document.title='${local?'GP APP v'+require('./local-version.json').version:'GP APP · Mercados'}';const node=document.getElementById('versionLabel');if(node)node.textContent=document.title;}`
  };
  if(!local){
   const original=nodes.find(item=>item.node.id?.name==='runAnalysis');
