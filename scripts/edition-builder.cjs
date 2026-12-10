@@ -96,6 +96,11 @@ function build(edition){
   html=html.replaceAll('https://cdn.tailwindcss.com','assets/vendor/local/tailwind.js');
   if(/<(?:script|link)\b[^>]*(?:src|href)=["']https?:/i.test(html))throw Error('External startup dependency remains');
   const csp="default-src 'none'; script-src 'self' file: 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: data: blob:; font-src 'self' file: data:; connect-src 'none'; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'";
+  // A file:// document cannot load a Worker from a separate file in Chromium.
+  const planningCore=fs.readFileSync(path.join(root,'assets/financial-planning-core.js'),'utf8');
+  const planningWorker=fs.readFileSync(path.join(root,'assets/financial-planning-worker.js'),'utf8').replace(/^importScripts\([^\r\n]*\);/,'');
+  const workerSource=JSON.stringify(planningCore+'\n'+planningWorker).replace(/</g,'\\u003c');
+  html=html.replace('</head>',`<script>window.FinancialPlanningWorkerSource=${workerSource};</script></head>`);
   html=html.replace('<head>',`<head><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="referrer" content="no-referrer"><script src="assets/offline-runtime.js"></script>`);
  }
  const assets=new Set();const finalDoc=parse5.parse(html);walk(finalDoc,n=>{const url=attr(n,'src')||attr(n,'href');if(url?.startsWith('assets/'))assets.add(url);});

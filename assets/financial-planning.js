@@ -137,9 +137,36 @@ const FinancialPlanning=(()=>{
         }
         const errors=FinancialPlanningCore.validate(simulationPlan);if(errors.length)throw new Error(errors.join(' '));
         const status=document.getElementById('planningStatus');status.textContent='Calculando 2.000 trayectorias en segundo plano…';
-        const worker=new Worker('assets/financial-planning-worker.js');
-        try{const result=await new Promise((resolve,reject)=>{worker.onmessage=event=>event.data.error?reject(new Error(event.data.error)):resolve(event.data.result);worker.onerror=()=>reject(new Error('No se pudo iniciar la simulación.'));worker.postMessage({plan:simulationPlan,paths:2000,seed:20261114});});last={key:plan.clientKey,result};render();document.getElementById('planningStatus').textContent='Simulación completada. Revisa hipótesis, patrimonio y cartera propuesta antes del informe.';}
-        finally{worker.terminate();}
+        const result=await projectPlan(simulationPlan);
+        last={key:plan.clientKey,result};render();
+        const completed=document.getElementById('planningStatus');
+        if(completed)completed.textContent='Simulación completada. Revisa hipótesis, patrimonio y cartera propuesta antes del informe.';
+    }
+    async function projectPlan(plan){
+        const options={paths:2000,seed:20261114};
+        const bundled=window.FinancialPlanningWorkerSource;
+        let url,worker,response;
+        try{
+            if(bundled)url=URL.createObjectURL(new Blob([bundled],{type:'text/javascript'}));
+            if(url||location.protocol!=='file:'){
+                worker=new Worker(url||'assets/financial-planning-worker.js');
+                response=await new Promise((resolve,reject)=>{
+                    worker.onmessage=event=>resolve(event.data);
+                    worker.onerror=event=>{event.preventDefault();reject(new Error('Worker no disponible'));};
+                    worker.onmessageerror=()=>reject(new Error('Respuesta de simulación no disponible'));
+                    worker.postMessage({plan,...options});
+                });
+            }
+        }catch{
+            // Some browser policies disable background workers even for a bundled script.
+        }finally{
+            worker?.terminate();
+            if(url)URL.revokeObjectURL(url);
+        }
+        if(response?.error)throw new Error(response.error);
+        if(response?.result)return response.result;
+        await new Promise(resolve=>setTimeout(resolve,0));
+        return FinancialPlanningCore.project(plan,options);
     }
     async function reportHtml(plan,row){if(last?.key!==plan.clientKey)throw new Error('Calcula el plan antes del informe.');const projection=last.result,summary=FinancialPlanningCore.cashSummary(plan),assetTotal=summary.assets,netWorth=assetTotal-summary.liabilities,labels={contribution:'Aporte',withdrawal:'Retirada'},asOf=esc(plan.asOf||'pendiente');let image='';if(window.Plotly&&document.getElementById('planningChart')?.data)try{image=await Plotly.toImage('planningChart',{format:'png',width:920,height:390});}catch{}
         const table=(headers,rows)=>`<table><thead><tr>${headers.map(text=>`<th>${esc(text)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(value=>`<td>${esc(value)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;

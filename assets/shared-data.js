@@ -1,7 +1,7 @@
 const SharedData=(()=>{
  'use strict';
  const core=SharedDataCore,state={sources:new Map(),candidates:[],selection:{},explicit:new Set(),loaded:{},busy:false,notice:'1. Vincula directamente Comités/BBDD. 2. Revisa los Excel detectados. 3. Pulsa «Cargar selección» para incorporarlos al programa.',batch:'',masterEur:false};
- let host;
+ let host, manualSource;
  window.SharedWorkbookCache ||= new WeakMap();
  const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const stamp=value=>new Date(value).toLocaleString('es-ES');
@@ -47,6 +47,7 @@ const SharedData=(()=>{
   host.innerHTML=`<div class="shared-data-heading"><div><h2>BBDD compartidas</h2><p>1. Vincula las carpetas. 2. Revisa los Excel detectados. 3. Pulsa «Cargar selección» para utilizarlos.</p></div><span class="shared-data-badge">Lectura · guardado con permiso</span></div>
    <div class="shared-data-actions"><button data-pick="bbdd">Vincular BBDD</button><button data-pick="control">Vincular Control DNI</button><button data-action="refresh">Actualizar</button><button data-action="files">Elegir archivos</button><button data-action="load" class="shared-data-primary">Cargar selección</button><button data-action="load-control">Cargar solo Control DNI</button></div>
    <p class="shared-data-status" role="status" aria-live="polite">${esc(state.notice)}</p>
+   <button type="button" class="shared-data-manual" data-action="manual-folder" ${manualSource?'':'hidden'}>Elegir carpeta de ${manualSource==='control'?'Control DNI':'BBDD'} para lectura</button>
    <div class="shared-data-sources">${[...state.sources].map(([id,source])=>`<span>${id==='bbdd'?'BBDD':'Control DNI'}: <strong>${esc(source.name)}</strong> · ${source.handle?'carpeta vinculada':'selección manual'}</span>`).join('')}</div>
    ${state.candidates.length?`<div class="shared-data-table"><table><thead><tr><th>Datos</th><th>Archivo a cargar</th><th>Modificado en este equipo¹</th><th>Estado</th></tr></thead><tbody>${core.order.filter(role=>groups[role].length).map(role=>{
     const options=groups[role],item=options.find(row=>row.id===state.selection[role]),loaded=state.loaded[role];
@@ -89,11 +90,28 @@ const SharedData=(()=>{
   }return files;
  }
  async function pick(source){
-  if(!window.showDirectoryPicker){host.querySelector('#sharedFolder').dataset.source=source;host.querySelector('#sharedFolder').click();return;}
+  if(typeof window.showDirectoryPicker!=='function'){pickManual(source);return;}
+  let handle;
   try{
-   const handle=await window.showDirectoryPicker({mode:'read',id:'shared-'+source});
-   await run(async()=>{await scan(source,await directoryFiles(handle));state.sources.set(source,{name:handle.name,handle});state.notice=scanResult(source);});
-  }catch(error){if(error.name==='AbortError'){announce('Selección de carpeta cancelada. Puedes volver a pulsar «Vincular BBDD» o «Vincular Control DNI».');return;}state.notice='El navegador no permite vincular la carpeta. Puedes usar «Elegir archivos» o la selección manual de carpeta.';render();host.querySelector('#sharedFolder').dataset.source=source;host.querySelector('#sharedFolder').click();}
+   handle=await window.showDirectoryPicker({mode:'read',id:'shared-'+source});
+  }catch(error){
+   manualSource=source;
+   state.notice=error.name==='AbortError'
+    ? 'El navegador no ha entregado la carpeta. Puede haberse cancelado la selección o el navegador haber rechazado la ubicación. Usa el botón de selección para lectura. Si usas OneDrive, comprueba que la carpeta esté disponible en este dispositivo.'
+    : 'No se ha podido abrir el selector de carpeta vinculada. Usa el botón de selección para lectura o «Elegir archivos».';
+   render();
+   return;
+  }
+  await run(async()=>{
+   try{await scan(source,await directoryFiles(handle));}
+   catch(error){manualSource=source;throw Error(readError(error)+' También puedes elegir la carpeta para lectura.');}
+   manualSource=null;
+   state.sources.set(source,{name:handle.name,handle});state.notice=scanResult(source);
+  });
+ }
+ function pickManual(source){
+  const input=host.querySelector('#sharedFolder');
+  input.dataset.source=source;input.value='';input.click();
  }
  async function run(action){if(state.busy)return;state.busy=true;state.notice='Revisando los archivos seleccionados…';render();await paint();try{await action();}catch(error){state.notice=readError(error);}finally{state.busy=false;render();}}
  async function refresh(){await run(async()=>{
@@ -272,7 +290,7 @@ const SharedData=(()=>{
  function init(){
   const root=document.getElementById('overviewPanel');if(!root)return;
   host=document.createElement('section');host.id='sharedDataPanel';host.className='shared-data';root.before(host);render();
-  host.addEventListener('click',event=>{const button=event.target.closest('button');if(!button||state.busy)return;if(button.dataset.pick)pick(button.dataset.pick);if(button.dataset.action==='refresh')refresh();if(button.dataset.action==='load')load();if(button.dataset.action==='load-control')load('control');if(button.dataset.action==='files')host.querySelector('#sharedFiles').click();if(button.dataset.action==='export-catalog'){try{OverviewPanel.exportMarketCatalog();announce('Catálogo de mercados exportado: solo ISIN, nombres, categorías y tickers.');}catch(error){announce(error.message);}}});
+  host.addEventListener('click',event=>{const button=event.target.closest('button');if(!button||state.busy)return;if(button.dataset.pick)pick(button.dataset.pick);if(button.dataset.action==='manual-folder'&&manualSource)pickManual(manualSource);if(button.dataset.action==='refresh')refresh();if(button.dataset.action==='load')load();if(button.dataset.action==='load-control')load('control');if(button.dataset.action==='files')host.querySelector('#sharedFiles').click();if(button.dataset.action==='export-catalog'){try{OverviewPanel.exportMarketCatalog();announce('Catálogo de mercados exportado: solo ISIN, nombres, categorías y tickers.');}catch(error){announce(error.message);}}});
   host.addEventListener('change',event=>{
    if(event.target.id==='sharedMasterEur'){state.masterEur=event.target.checked;return;}
    if(event.target.dataset.role){state.selection[event.target.dataset.role]=event.target.value;state.explicit.add(event.target.dataset.role);render();return;}
@@ -281,7 +299,12 @@ const SharedData=(()=>{
    const selected=[...input.files],name=selected[0]?.webkitRelativePath?.split('/')[0]||'Archivos elegidos';
    const files=selected.filter(file=>!file.webkitRelativePath||file.webkitRelativePath.split('/').length===2);
    if(!selected.length){announce('Selección cancelada. Puedes volver a vincular la carpeta.');return;}
-   run(async()=>{await scan(source,files);state.sources.set(source,{name,handle:null});state.notice=scanResult(source)+' La actualización de esta selección manual requiere volver a elegir los archivos.';});
+   run(async()=>{
+    await scan(source,files);
+    state.sources.set(source,{name,handle:null});
+    for(const loaded of Object.values(state.loaded))if(loaded.source===source)loaded.handle=null;
+    state.notice=scanResult(source)+' Esta selección es de lectura. Para actualizarla, vuelve a elegir los archivos.';
+   });
   });
  }
  document.addEventListener('DOMContentLoaded',init);

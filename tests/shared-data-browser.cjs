@@ -34,7 +34,7 @@ const {chromium}=require('playwright');
   const chooser=page.waitForEvent('filechooser');await page.getByRole('button',{name:'Vincular BBDD',exact:true}).click();
   const input=await chooser;assert.equal(input.isMultiple(),true);
   const fs=require('node:fs'),folder=path.resolve(__dirname,'../test-results/shared-fallback');fs.mkdirSync(folder,{recursive:true});
-  const bytes=await page.evaluate(()=>{const book=XLSX.utils.book_new();XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([['TRANSACTIONAL ACCOUNT','BALANCE','CURRENCY'],['CASH2',100,'EUR']]),'Sheet1');return [...new Uint8Array(XLSX.write(book,{type:'array',bookType:'xlsx'}))];});
+  const bytes=await page.evaluate(()=>{const book=XLSX.utils.book_new();XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([['TRANSACTIONAL ACCOUNT','ACCOUNT','BALANCE','CURRENCY'],['CASH2','SUB2',100,'EUR']]),'Sheet1');return [...new Uint8Array(XLSX.write(book,{type:'array',bookType:'xlsx'}))];});
   fs.writeFileSync(path.join(folder,'Balance.xlsx'),Buffer.from(bytes));
   fs.mkdirSync(path.join(folder,'nested'),{recursive:true});fs.writeFileSync(path.join(folder,'nested','ignored.xlsx'),'ignored');
   await input.setFiles(folder);
@@ -78,6 +78,37 @@ const {chromium}=require('playwright');
   assert.match(await page.locator('#sharedDataPanel details[open]').innerText(),/OneDrive/);
   assert.equal(await page.evaluate(()=>SharedData.state.candidates.filter(row=>row.role==='balances').length),1);
   assert.equal(await page.evaluate(()=>OverviewPanel.state.balances[0].amount),200);
+  // Chromium uses AbortError for a cancelled picker or a disallowed directory.
+  await page.evaluate(()=>{window.showDirectoryPicker=async()=>{throw new DOMException('Directory rejected','AbortError');};});
+  await page.getByRole('button',{name:'Vincular BBDD',exact:true}).click();
+  await page.waitForFunction(()=>SharedData.state.notice.includes('rechazado la ubicación'));
+  const manualChooser=page.waitForEvent('filechooser');
+  await page.getByRole('button',{name:'Elegir carpeta de BBDD para lectura'}).click();
+  await (await manualChooser).setFiles(folder);
+  await page.waitForFunction(()=>!SharedData.state.busy&&SharedData.state.sources.get('bbdd')?.handle===null);
+  await page.getByRole('button',{name:'Cargar selección'}).click();
+  await page.waitForFunction(()=>!SharedData.state.busy&&OverviewPanel.state.balances[0]?.amount===100);
+  // Exercise the real calculation from file:// and the fallback if Workers are disabled.
+  await page.getByRole('button',{name:'Planificación financiera',exact:true}).click();
+  await page.locator('[data-plan-action="new-prospect"]').click();
+  await page.evaluate(()=>{
+   Object.assign([...FinancialPlanning.state.plans.values()].at(-1),{clientName:'Prospecto de prueba',age:50,investableAssets:400000,netLaborIncome:43000,netOtherIncome:0,netPension:20000,annualSpending:30000,returnPct:4,riskPct:9,retirementReturnPct:3,retirementRiskPct:6,assumptionMode:'manual'});
+   const NativeWorker=window.Worker;
+   window.Worker=class extends NativeWorker{
+    constructor(url){super(url);window.planningWorkerUrl=url;this.addEventListener('message',event=>{window.planningWorkerPaths=event.data.result?.paths;});}
+   };
+   OverviewPanel.render();
+  });
+  await page.locator('[data-plan-action="calculate"]').click();
+  await page.waitForFunction(()=>document.querySelector('#planningStatus')?.textContent.includes('Simulación completada'));
+  assert.match(await page.evaluate(()=>window.planningWorkerUrl),/^blob:/);
+  assert.equal(await page.evaluate(()=>window.planningWorkerPaths),2000);
+  await page.waitForFunction(()=>document.querySelector('#planningChart')?.data?.length===3);
+  const workerMedian=await page.locator('#planningChart').evaluate(node=>node.data[1].y);
+  await page.evaluate(()=>{window.Worker=class{constructor(){throw new DOMException('Workers disabled','SecurityError');}};});
+  await page.locator('[data-plan-action="calculate"]').click();
+  await page.waitForFunction(()=>document.querySelector('#planningStatus')?.textContent.includes('Simulación completada')&&document.querySelector('#planningChart')?.data?.length===3);
+  assert.deepEqual(await page.locator('#planningChart').evaluate(node=>node.data[1].y),workerMedian);
   const download=page.waitForEvent('download');
   await page.evaluate(()=>ReportDesign.downloadPdf('<html><body><h1>Informe sintético</h1><table><tr><td>Prueba</td><td>100 EUR</td></tr></table></body></html>','prueba-local.pdf'));
   const pdf=await download;assert.match(pdf.suggestedFilename(),/\.pdf$/);
