@@ -391,8 +391,11 @@ if(!row.model)return '<p class="overview-warning">Sin modelo GDC/GICI del perfil
         const selected=rows.find(row=>row.account===state.selected)||rows[0];if(selected)state.selected=selected.account;
         return `<details class="overview-client-picker"><summary><span><small>Cuenta / cliente</small><strong>${esc(selected?.client?.name||selected?.account||'Selecciona una cuenta')}</strong><span>${esc(selected?.account||'')} · ${rows.length} cuentas disponibles</span></span><span aria-hidden="true">⌄</span></summary><div class="overview-picker-menu"><label>Buscar cuenta o cliente<input type="search" data-client-search placeholder="Nombre o número de cuenta" autocomplete="off"></label><div class="overview-picker-options">${rows.map(row=>`<button type="button" data-client="${esc(row.account)}" data-search-text="${esc(OverviewCore.id(row.account+' '+(row.client?.name||row.accountLabel||'')))}" aria-pressed="${row.account===state.selected}"><span><strong>${esc(row.client?.name||row.accountLabel||'Sin cruce')}</strong><small>${esc(row.account)} · ${esc(row.client?.profile||'Perfil pendiente')}</small></span><span>${money(row.base)}</span></button>`).join('')}</div><p data-client-empty hidden>Sin cuentas coincidentes.</p></div></details><div class="overview-layout overview-client-layout"><div class="overview-detail">${selected?`<h3>${esc(selected.client?.name||selected.account)}</h3><button type="button" class="overview-link" data-open-planning="${esc(selected.account)}">Abrir planificación financiera</button><p>${esc(selected.account)} · ${esc(selected.organization||'Entidad pendiente')} · ${esc(selected.client?.profile||'Perfil pendiente')}</p><div class="overview-metrics compact"><div><span>Posiciones</span><strong>${money(selected.invested)}</strong></div><div><span>Efectivo confirmado</span><strong>${selected.cashKnown?money(selected.cash):'Pendiente'}</strong></div><div><span>RV${selected.cashKnown?'':' estimada'}</span><strong>${pct(selected.rvPct)}</strong></div><div><span>Cobertura clasificación</span><strong>${pct(selected.coverage*100)}</strong></div></div>${selected.limitReasons.length?`<p class="overview-warning">Límite RV ${esc(selected.limit)}: ${esc(selected.limitReasons.join('; '))}.</p>`:''}${Number.isFinite(selected.client?.reportedAum)?`<p class="overview-context">AUM del control: ${money(selected.client.reportedAum)} · diferencia frente a posiciones + efectivo: ${money(selected.client.reportedAum-selected.base)}. Comprueba fecha y perímetro antes de conciliar.</p>`:''}${bandVisual(selected)}<div class="overview-chart-grid overview-chart-grid-small overview-client-charts"><div id="overviewAssetDonut"></div><div id="overviewCurrencyDonut"></div><div id="overviewGenericDonut"></div><div class="overview-house-card"><div id="overviewHouseDonut"></div><div data-house-threshold></div></div></div>${comparison(selected)}${rfComparison(selected)}${clientPositions(selected)}`:'Selecciona una cuenta.'}</div></div>`;
     }
+    function filteredFunds(result){
+        return result.funds.filter(row=>(!state.search||OverviewCore.id(`${row.isin} ${row.name}`).includes(OverviewCore.id(state.search)))&&(state.fundType==='all'||(row.classification?.type||'Pendiente')===state.fundType)&&(state.fundProduct==='all'||(row.classification?.productType||row.productType||'Pendiente')===state.fundProduct)&&(state.fundCategory==='all'||(row.classification?.generic||'Pendiente')===state.fundCategory));
+    }
     function funds(result){
-const rows=result.funds.filter(row=>(!state.search||OverviewCore.id(`${row.isin} ${row.name}`).includes(OverviewCore.id(state.search)))&&(state.fundType==='all'||(row.classification?.type||'Pendiente')===state.fundType)&&(state.fundProduct==='all'||(row.classification?.productType||row.productType||'Pendiente')===state.fundProduct)&&(state.fundCategory==='all'||(row.classification?.generic||'Pendiente')===state.fundCategory)).sort((a,b)=>state.fundSort==='accounts'?b.accounts.size-a.accounts.size||b.amount-a.amount:b.amount-a.amount||b.accounts.size-a.accounts.size);
+        const rows=filteredFunds(result).sort((a,b)=>state.fundSort==='accounts'?b.accounts.size-a.accounts.size||b.amount-a.amount:b.amount-a.amount||b.accounts.size-a.accounts.size);
         const categories=[...new Set(result.funds.map(row=>row.classification?.generic||'Pendiente'))].sort(),productTypes=[...new Set(result.funds.map(row=>row.classification?.productType||row.productType||'Pendiente'))].sort(),max=Math.max(0,...rows.map(row=>row.amount)),total=rows.reduce((sum,row)=>sum+row.amount,0),accounts=new Set(rows.flatMap(row=>[...row.accounts]));
         const highlights=`<div class="overview-metrics overview-fund-metrics"><div><span>AUM del filtro</span><strong>${money(total)}</strong></div><div><span>Activos</span><strong>${rows.length}</strong></div><div><span>Cuentas únicas</span><strong>${accounts.size}</strong></div></div><section class="overview-fund-highlights"><h3>Principales posiciones por AUM</h3><div>${[...rows].sort((a,b)=>b.amount-a.amount).slice(0,5).map((fund,index)=>`<button type="button" data-fund="${esc(fund.isin)}"><span class="overview-rank">${String(index+1).padStart(2,'0')}</span><strong>${esc(fund.name)}</strong><small>${esc(fund.isin)} · ${fund.accounts.size} cuentas</small><b>${money(fund.amount)}</b><span class="overview-rank-bar"><i style="width:${max>0?fund.amount/max*100:0}%"></i></span></button>`).join('')}</div></section>`;
         return `${highlights}<div class="overview-filters"><label>Buscar ISIN o fondo<input data-search value="${esc(state.search)}" placeholder="ISIN o nombre"></label><label>Tipo de activo<select data-fund-type><option value="all">Todos</option>${['RF','RV','Otros','Pendiente'].map(type=>`<option value="${type}" ${state.fundType===type?'selected':''}>${type}</option>`).join('')}</select></label><label>Tipo de producto<select data-fund-product><option value="all">Todos</option>${productTypes.map(type=>`<option value="${esc(type)}" ${state.fundProduct===type?'selected':''}>${esc(type)}</option>`).join('')}</select></label><label>Categoría<select data-fund-category><option value="all">Todas</option>${categories.map(category=>`<option value="${esc(category)}" ${state.fundCategory===category?'selected':''}>${esc(category)}</option>`).join('')}</select></label><label>Ordenar<select data-fund-sort><option value="amount" ${state.fundSort==='amount'?'selected':''}>AUM mayor a menor</option><option value="accounts" ${state.fundSort==='accounts'?'selected':''}>Cuentas mayor a menor</option></select></label></div><div class="overview-scroll"><table data-bloomberg-table><thead><tr><th>ISIN</th><th>Fondo / activo</th><th>Categoría</th><th>Tipo</th><th>Producto</th><th class="num">AUM en posiciones</th><th class="num">Cuentas</th></tr></thead><tbody>${rows.slice(0,400).map(fund=>`<tr><td><button class="overview-link" data-fund="${esc(fund.isin)}" title="Ver cuentas con y sin este fondo">${esc(fund.isin)}</button></td><td>${esc(fund.name)}</td><td>${esc(fund.classification?.generic||'Pendiente')}</td><td>${esc(fund.classification?.type||'Pendiente')}</td><td>${esc(fund.classification?.productType||fund.productType||'—')}</td><td class="num overview-value-bar" style="--heat:${max>0?(fund.amount/max*100).toFixed(1):0}%">${money(fund.amount)}</td><td class="num">${fund.accounts.size}</td></tr>`).join('')}<tr class="overview-total"><th colspan="5">Total filtrado · ${rows.length} activos</th><th class="num">${money(total)}</th><th class="num">${accounts.size} cuentas únicas</th></tr></tbody></table></div><p class="overview-context">Pulsa un ISIN para ver quién lo tiene y qué peso ocupa en cada cuenta. Se muestran hasta 400 activos; el total incluye todos los que cumplen los filtros. AUM = contravalor de posiciones, no saldo del control.</p>`;
@@ -565,13 +568,14 @@ const rows=result.funds.filter(row=>(!state.search||OverviewCore.id(`${row.isin}
         return `<section class="overview-link-tools"><h3>Cobertura Bloomberg</h3>
           <p>${esc(source.file)} · ${withMetrics.length}/${assets.length} ISIN con alguna métrica · ${absent.length} sin fila en «posis valores» · ${pending.length} por añadir a «posis».</p>
           ${absent.length?`<details><summary>ISIN sin fila en «posis valores»</summary><div class="overview-scroll"><table><thead><tr><th>Añadir</th><th>ISIN</th><th>Instrumento</th><th>Estado</th></tr></thead><tbody>${absent.map(fund=>{const queued=source.queued.has(fund.isin);return `<tr><td>${queued?'—':`<input type="checkbox" checked value="${esc(fund.isin)}" data-bloomberg-isin aria-label="Añadir ${esc(fund.isin)}">`}</td><td>${esc(fund.isin)}</td><td>${esc(fund.name)}</td><td>${queued?'En «posis», pendiente de volcar valores':'Pendiente de añadir'}</td></tr>`;}).join('')}</tbody></table></div></details>`:''}
-          ${pending.length?`<p>Al guardar se añaden los ISIN marcados en la columna A de «posis», debajo del último ISIN. Si el libro pide elegir el origen, selecciona el mismo Excel que cargaste.</p><button type="button" data-save-bloomberg>Añadir ISIN seleccionados al Excel Bloomberg</button>`:''}
+          ${pending.length?`<p>Al guardar se añaden los ISIN marcados en la columna A de «posis», debajo del último ISIN del archivo vinculado.</p><button type="button" data-save-bloomberg>Añadir ISIN seleccionados al Excel Bloomberg</button>`:''}
           <p data-bloomberg-status role="status">${esc(state.bloombergStatus||'')}</p></section>`;
     }
-    function showBloombergMetrics(root){
+    function showBloombergMetrics(root,result){
         const source=state.bloomberg,table=root.querySelector('[data-bloomberg-table]');
         if(!source||!table)return;
-        const fields=BloombergPositions.fields;
+        const fields=BloombergPositions.fields,baseColumns=table.tHead.rows[0].cells.length;
+        const visibleIsins=new Set();
         for(const [key,,label] of fields){
             const cell=document.createElement('th');cell.className='num';
             cell.textContent=key==='prior'&&source.priorYear?source.priorYear:label;
@@ -580,13 +584,33 @@ const rows=result.funds.filter(row=>(!state.search||OverviewCore.id(`${row.isin}
         for(const row of table.tBodies[0].rows){
             if(row.matches('.overview-group,.overview-total')){row.insertCell().colSpan=fields.length;continue;}
             const isin=row.cells[0].textContent.trim(),metrics=source.metrics.get(isin);
+            visibleIsins.add(isin);
             for(const [key] of fields){
                 const cell=row.insertCell(),value=metrics?.[key];cell.className='num';
                 cell.textContent=!Number.isFinite(value)?'—':key==='price'?value.toLocaleString('es-ES',{maximumFractionDigits:6}):pct(value*100);
             }
         }
+        const universe=state.tab==='funds'?new Set(filteredFunds(result).map(fund=>fund.isin)):visibleIsins;
+        const footer=table.createTFoot().insertRow();footer.className='overview-total';
+        const heading=document.createElement('th');heading.scope='row';heading.colSpan=baseColumns;
+        heading.textContent='% de activos en positivo';footer.append(heading);
+        for(const [key] of fields){
+            const cell=footer.insertCell();cell.className='num';
+            if(key==='price'){cell.textContent='—';continue;}
+            let total=0,positive=0;
+            for(const isin of universe){
+                const value=source.metrics.get(isin)?.[key];
+                if(!Number.isFinite(value))continue;
+                total++;if(value>0)positive++;
+            }
+            cell.textContent=total?pct(100*positive/total):'—';
+            if(total){
+                const count=document.createElement('small');count.style.display='block';
+                count.textContent=`${positive}/${total}`;cell.append(count);
+            }
+        }
         const note=document.createElement('p');note.className='overview-context';
-        note.textContent=`Bloomberg · ${source.file}, hoja «posis valores». Rentabilidades por activo. Precio en la unidad de cotización de Bloomberg. «—» indica dato no disponible.`;
+        note.textContent=`Bloomberg · ${source.file}, hoja «posis valores». El porcentaje en positivo cuenta los ISIN con retorno superior a cero entre los que tienen dato en ese plazo, sobre ${state.tab==='funds'?'todos los activos del filtro':'las posiciones del cliente'}. Precio en la unidad de cotización original. «—» indica dato no disponible.`;
         table.parentElement.before(note);
     }
     function render(){
@@ -609,7 +633,7 @@ const rows=result.funds.filter(row=>(!state.search||OverviewCore.id(`${row.isin}
 
         }
         if(['categories','parameters'].includes(state.tab)&&window.APP_CONFIDENTIAL)root.querySelector('.overview-content').insertAdjacentHTML('afterbegin',bloombergStatus(result));
-        if(['clients','funds'].includes(state.tab))showBloombergMetrics(root);
+        if(['clients','funds'].includes(state.tab))showBloombergMetrics(root,result);
         if(state.tab==='clients'){
             const selected=result.accounts.find(item=>item.account===state.selected);
             const metric=root.querySelector('.overview-detail .overview-metrics');

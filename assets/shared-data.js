@@ -50,7 +50,7 @@ const SharedData=(()=>{
    <div class="shared-data-actions"><button data-pick="bbdd">Vincular BBDD</button><button data-pick="control">Vincular Control DNI</button><button data-action="refresh">Actualizar</button><button data-action="files">Elegir archivos</button><button data-action="load" class="shared-data-primary">Cargar selección</button><button data-action="load-control">Cargar solo Control DNI</button></div>
    <p class="shared-data-status" role="status" aria-live="polite">${esc(state.notice)}</p>
    <button type="button" class="shared-data-manual" data-action="manual-folder" ${manualSource?'':'hidden'}>Elegir carpeta de ${manualSource==='control'?'Control DNI':'BBDD'} para lectura</button>
-   <div class="shared-data-sources">${[...state.sources].map(([id,source])=>`<span>${id==='control'?'Control DNI':id==='bloomberg'?'Bloomberg':'BBDD'}: <strong>${esc(source.name)}</strong> · ${source.handle?'carpeta vinculada':'selección manual'}</span>`).join('')}</div>
+   <div class="shared-data-sources">${[...state.sources].map(([id,source])=>`<span>${id==='control'?'Control DNI':id==='bloomberg'?'Bloomberg':'BBDD'}: <strong>${esc(source.name)}</strong> · ${source.handle?'carpeta vinculada':source.fileHandle?'archivo vinculado':'selección manual'}</span>`).join('')}</div>
    ${state.candidates.length?`<div class="shared-data-table"><table><thead><tr><th>Datos</th><th>Archivo a cargar</th><th>Modificado en este equipo¹</th><th>Estado</th></tr></thead><tbody>${core.order.filter(role=>groups[role].length).map(role=>{
     const options=groups[role],item=options.find(row=>row.id===state.selection[role]),loaded=state.loaded[role];
     const status=item?(core.sameVersion(item,loaded)?'Cargado · '+loaded.sha256.slice(0,10):'Pendiente de cargar'):'Elige un archivo';
@@ -64,7 +64,7 @@ const SharedData=(()=>{
   const exportCatalog=document.createElement('button');exportCatalog.type='button';exportCatalog.dataset.action='export-catalog';exportCatalog.textContent='Exportar catálogo de mercados';host.querySelector('.shared-data-actions').append(exportCatalog);
   const bloomberg=document.createElement('button');
   bloomberg.type='button';bloomberg.textContent='Elegir Excel Bloomberg';
-  bloomberg.addEventListener('click',()=>host.querySelector('#sharedBloomberg').click());
+  bloomberg.addEventListener('click',pickBloomberg);
   host.querySelector('.shared-data-actions').append(bloomberg);
   host.querySelectorAll('button,select').forEach(el=>el.disabled=state.busy);
  }
@@ -120,9 +120,41 @@ const SharedData=(()=>{
   const input=host.querySelector('#sharedFolder');
   input.dataset.source=source;input.value='';input.click();
  }
+ async function pickBloomberg(){
+  if(typeof window.showOpenFilePicker!=='function'){
+   host.querySelector('#sharedBloomberg').click();
+   return;
+  }
+  let fileHandle;
+  try{
+   [fileHandle]=await window.showOpenFilePicker({
+    id:'gp-bloomberg',multiple:false,
+    types:[{description:'Excel de Bloomberg',accept:{'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':['.xlsx']}}]
+   });
+  }catch(error){
+   announce(error.name==='AbortError'?'No se ha seleccionado un Excel de Bloomberg.':'El navegador no permite vincular el Excel. Puedes usar «Elegir archivos» para lectura.');
+   return;
+  }
+  if(!fileHandle)return;
+  await run(async()=>{
+   const file=await fileHandle.getFile();
+   await scan('bloomberg',[file]);
+   state.sources.set('bloomberg',{name:file.name,fileHandle});
+   state.notice=scanResult('bloomberg');
+  });
+ }
+ async function candidateHandle(item){
+  const source=state.sources.get(item.source);
+  if(source?.handle)return source.handle.getFileHandle(item.file.name);
+  return source?.fileHandle??null;
+ }
  async function run(action){if(state.busy)return;state.busy=true;state.notice='Revisando los archivos seleccionados…';render();await paint();try{await action();}catch(error){state.notice=readError(error);}finally{state.busy=false;render();}}
  async function refresh(){await run(async()=>{
-  let manual=false;for(const [id,source] of state.sources){if(source.handle)await scan(id,await directoryFiles(source.handle));else manual=true;}
+  let manual=false;for(const [id,source] of state.sources){
+   if(source.handle)await scan(id,await directoryFiles(source.handle));
+   else if(source.fileHandle)await scan(id,[await source.fileHandle.getFile()]);
+   else manual=true;
+  }
   state.notice=manual?'Carpetas vinculadas revisadas. Para actualizar las selecciones manuales, vuelve a elegir sus archivos.':'Revisión completada. Los cambios no se aplican hasta pulsar «Cargar selección».';
  });}
  async function load(scope='all'){
@@ -132,7 +164,7 @@ const SharedData=(()=>{
   // Refresh provenance and the handle even when no financial recalculation is needed.
   try{for(const item of selected.filter(item=>core.sameVersion(item,state.loaded[item.role]))){
    const loaded=state.loaded[item.role],source=state.sources.get(item.source),changed=loaded.id!==item.id||loaded.source!==item.source;
-   const handle=source?.handle?await source.handle.getFileHandle(item.file.name):changed?null:loaded.handle;
+   const handle=source?.handle||source?.fileHandle?await candidateHandle(item):changed?null:loaded.handle;
    Object.assign(loaded,{id:item.id,source:item.source,name:item.file.name,handle});if(changed&&state.saveResults)delete state.saveResults[item.role];
   }}catch(error){announce(`No se ha podido actualizar el vínculo del origen: ${readError(error)}`);return;}
   if(selected.length&&!chosen.length){announce('Todos los archivos elegidos ya están cargados con esta misma versión. Vínculos de origen actualizados; no se repite el análisis.');renderScoringDataStatus();if(typeof GdcModel!=='undefined')GdcModel.renderSaveStatus();return;}
@@ -145,17 +177,17 @@ const SharedData=(()=>{
    // Read and validate all snapshots before changing any active model.
    const staged=[];for(const item of chosen){
     await PortfolioLoading.phase(8+Math.round(30*staged.length/chosen.length),`Validando ${core.roles[item.role]}: ${item.file.name} (${staged.length+1}/${chosen.length})…`);
-    const handle=state.sources.get(item.source)?.handle;
-    const current=handle?await (await handle.getFileHandle(item.file.name)).getFile():item.file;
+    const handle=await candidateHandle(item);
+    const current=handle?await handle.getFile():item.file;
     const buffer=await current.arrayBuffer();if(await digest(buffer)!==item.sha256)throw Error('Un archivo ha cambiado durante la revisión. Revisa de nuevo la carpeta.');
     const book=XLSX.read(buffer,{type:'array',cellDates:true,cellNF:true});
     if(core.classify(summary(book),item.file.name)!==item.role)throw Error('El formato ha cambiado. Revisa de nuevo los archivos.');
     validate(book,item.role);
     window.SharedWorkbookCache.set(item.file,book);
-    staged.push({item,book});
+    staged.push({item,book,handle});
    }
    state.batch='';let completed=0;
-   for(const {item,book} of staged){
+   for(const {item,book,handle} of staged){
     announce(`Cargando ${core.roles[item.role]} (${completed+1}/${staged.length})…`);await PortfolioLoading.phase(40+Math.round(45*completed/staged.length),state.notice);
     try{
      await PortfolioLoading.withRange(40+45*completed/staged.length,40+45*(completed+1)/staged.length,async()=>{
@@ -174,7 +206,7 @@ const SharedData=(()=>{
       OverviewPanel.render();
      }
      });
-     const source=state.sources.get(item.source);if(state.saveResults)delete state.saveResults[item.role];state.loaded[item.role]={sha256:item.sha256,name:item.file.name,id:item.id,source:item.source,handle:source?.handle?await source.handle.getFileHandle(item.file.name):null,at:Date.now(),...(item.role==='categories'?{rfKeys:rfKeys(book)}:{})};completed++;
+     if(state.saveResults)delete state.saveResults[item.role];state.loaded[item.role]={sha256:item.sha256,name:item.file.name,id:item.id,source:item.source,handle,at:Date.now(),...(item.role==='categories'?{rfKeys:rfKeys(book)}:{})};completed++;
     }catch(error){delete state.loaded[item.role];throw Error(`Carga incompleta: ${completed}/${staged.length} archivos aplicados. Falló ${core.roles[item.role]}. ${error.message} Revisa los datos antes de analizar.`);}finally{window.SharedWorkbookCache.delete(item.file);}
    }
    state.batch=`${stamp(Date.now())} · ${completed} archivos actualizados · ${(await digest(new TextEncoder().encode(core.order.filter(role=>state.loaded[role]).map(role=>role+':'+state.loaded[role].sha256).join('\n')))).slice(0,16)}`;
@@ -209,6 +241,7 @@ const SharedData=(()=>{
   let handle=loaded.handle;
   // OneDrive may replace the underlying file: resolve the current entry in the linked folder.
   const directory=state.sources.get(loaded.source)?.handle;if(directory)handle=await directory.getFileHandle(loaded.name);
+  if(!handle&&role==='bloomberg')throw Error('Esta copia se cargó solo para lectura. Pulsa «Elegir Excel Bloomberg» en BBDD compartidas y después «Cargar selección» para vincular el archivo. Usa Chrome o Edge si el navegador no ofrece vinculación.');
   // File selection and write permission happen in the user's Save click.
   if(!handle){if(!window.showOpenFilePicker)throw Error('Este navegador no permite sobrescribir el origen. Usa Chrome o Edge con una carpeta vinculada; puedes seguir descargando una copia.');[handle]=await window.showOpenFilePicker({multiple:false,types:[{description:'Excel de origen',accept:{'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':['.xlsx']}}]});}
   if(!/\.xlsx$/i.test(handle.name))throw Error('El guardado conserva archivos .xlsx. No se convierte ni sobrescribe un .xls.');
@@ -228,6 +261,7 @@ const SharedData=(()=>{
    const writable=await handle.createWritable();try{await writable.write(result.bytes);await writable.close();}catch(error){await writable.abort().catch(()=>{});throw error;}
    const written=await handle.getFile(),sha256=await digest(await written.arrayBuffer());if(sha256!==await digest(result.bytes))throw Error('No se ha podido confirmar la copia escrita. Revisa el archivo antes de continuar.');
    Object.assign(loaded,{handle,name:handle.name,sha256,at:Date.now(),...(role==='categories'?{rfKeys:rfKeys(check)}:{})});const candidate=state.candidates.find(item=>item.id===loaded.id);if(candidate)Object.assign(candidate,{file:written,sha256});
+   if(role==='bloomberg')OverviewPanel.state.bloomberg=BloombergPositions.read(check,written.name);
    const sheets=[...new Set(result.edits.map(edit=>edit.sheet))];
    state.batch='';announce(`Guardado completado en ${handle.name}: ${result.changes} celdas verificadas. Hojas: ${sheets.join(', ')}. OneDrive sincronizará el archivo con SharePoint; comprueba su estado de sincronización.`);return state.notice;
   },{title:'Guardando cambios en la BBDD de origen',done:result=>result});}catch(error){announce(`No se ha completado el guardado: ${error.message}`);throw error;}finally{state.busy=false;render();}
@@ -289,8 +323,10 @@ const SharedData=(()=>{
    specs.push({name:additions.name,appendCells:additions.cells});
    return {Sheets:{}};
   },specs);
-  for(const entry of additions.cells)OverviewPanel.state.bloomberg.queued.add(entry.value);
-  return additions.cells.length?`${additions.cells.length} ISIN añadidos en «${additions.name}». Actualiza Bloomberg en Excel, copia los resultados a «posis valores» y recarga el archivo.`:message;
+  if(!additions.cells.length)return message;
+  const first=additions.cells[0].address,last=additions.cells.at(-1).address;
+  const range=first===last?first:`${first}:${last}`;
+  return `${additions.cells.length} ISIN añadidos y verificados en ${state.loaded.bloomberg.name}, ${additions.name}!${range}. Si el libro estaba abierto, ciérralo y vuelve a abrirlo para ver los cambios. Después de volcar los datos en «posis valores», pulsa «Actualizar» y «Cargar selección».`;
  }
  async function saveModel(){
   GdcModel.commitPendingEditor();
