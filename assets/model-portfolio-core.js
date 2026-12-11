@@ -60,26 +60,26 @@
     }
     function normalizePositions(positions){
         const total=(positions||[]).reduce((sum,item)=>sum+Math.max(0,item.share||0),0);
-        return total>0?positions.map(item=>({...item,share:Math.max(0,item.share||0)/total*100})):equalPositions(positions.map(item=>item.isin));
+        return (positions||[]).map(item=>({...item,share:total>0?Math.max(0,item.share||0)/total*100:0}));
     }
     function transferIsins(sourcePositions,targetPositions){
         const isins=[...new Set((sourcePositions||[]).map(item=>String(item.isin||'').trim().toUpperCase()).filter(Boolean))];
         if(!isins.length)return [];
-        const old=new Map((targetPositions||[]).map(item=>[String(item.isin||'').trim().toUpperCase(),Math.max(0,Number(item.share)||0)]));
+        const old=new Map((targetPositions||[]).map(item=>[String(item.isin||'').trim().toUpperCase(),item]));
         const newcomers=isins.filter(isin=>!old.has(isin));
         const retained=isins.filter(isin=>old.has(isin));
         if(!retained.length)return equalPositions(isins);
-        const base=retained.reduce((sum,isin)=>sum+old.get(isin),0);
-        if(!(base>0))return equalPositions(isins);
+        const base=retained.reduce((sum,isin)=>sum+Math.max(0,Number(old.get(isin).share)||0),0);
+        if(!(base>0))return isins.map(isin=>({...old.get(isin),isin,share:old.has(isin)?0:100/newcomers.length}));
         const newShare=newcomers.length?100/isins.length:0;
         const remaining=100-newShare*newcomers.length;
-        return isins.map(isin=>({isin,share:old.has(isin)?remaining*old.get(isin)/base:newShare}));
+        return isins.map(isin=>({...old.get(isin),isin,share:old.has(isin)?remaining*Math.max(0,Number(old.get(isin).share)||0)/base:newShare}));
     }
     function setShare(positions,index,value){
         if(!positions[index]||!Number.isFinite(value)||value<0||value>100)throw new Error('El peso dentro de la categoria debe estar entre 0% y 100%.');
-        if(positions.length===1)return [{...positions[0],share:100}];
+        if(positions.length===1)return [{...positions[0],share:value===0?0:100}];
         const remainder=100-value,others=positions.reduce((sum,item,i)=>sum+(i===index?0:Math.max(0,item.share||0)),0);
-        return positions.map((item,i)=>({...item,share:i===index?value:others>0?remainder*Math.max(0,item.share||0)/others:remainder/(positions.length-1)}));
+        return positions.map((item,i)=>({...item,share:i===index?value:others>0?remainder*Math.max(0,item.share||0)/others:value>0?remainder/(positions.length-1):0}));
     }
     function setPortfolioWeight(rows,index,value){
         if(!rows[index]||!Number.isFinite(value)||value<0||value>100)throw new Error('El peso de cartera debe estar entre 0% y 100%.');

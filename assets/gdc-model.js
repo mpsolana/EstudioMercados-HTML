@@ -1,7 +1,7 @@
 const GdcModel=(()=>{
     const core=ModelPortfolioCore;
     const state={models:[],selected:0,source:'',benchmarks:{},benchmarkMeta:{},prices:{},fundNames:{},reportHtml:'',committeeReportHtml:'',history:[],historyHtml:'',committeeDate:new Date().toISOString().slice(0,10),viewHistory:[],previousViewDate:'',previousViews:{},views:{},expected:{},riskFreePct:0,rfMetrics:{},mode:'GDC',scoreClassByIsin:{},scopes:{}};
-    let panel,peerIndex,peerSource,rankingCache=new Map(),universeCache=new Map(),rankSource,renderedAllocation='',renderedBenchmarkDrawdowns='',rollingYears=1,renderedRolling='';
+    let panel,peerIndex,peerSource,rankingCache=new Map(),universeCache=new Map(),rankSource,renderedPositionChanges='',renderedAllocation='',renderedBenchmarkDrawdowns='',rollingYears=1,renderedRolling='';
     const indexStatsCache=new Map();
     const sharedCurrent=new Set(),sharedProposal=new Set();
     const classCache=new Map();let classSource;
@@ -41,7 +41,7 @@ const GdcModel=(()=>{
     }
     function snapshotMode(){state.scopes[state.mode]={models:state.models,selected:state.selected,source:state.source,scoreClassByIsin:state.scoreClassByIsin,current:[...sharedCurrent],proposal:[...sharedProposal]};}
     function giciModels(){return state.scopes.GDC?.models?.map(portfolio=>{
-        const copy={...portfolio,rows:portfolio.rows.map(row=>({...row,currentPositions:[],proposedPositions:[],keepCurrent:false}))};
+        const copy={...portfolio,rows:portfolio.rows.map(row=>({...row,currentPortfolioWeight:row.portfolioWeight,currentPositions:[],proposedPositions:[],keepCurrent:false}))};
         const next=Math.max(-1,...copy.rows.map(row=>row.id))+1;
         [['RV OUT BENCH','RV','BMA'],['RF OUT BENCH','RF','BMC']].forEach(([generic,assetType,ticker],index)=>{
             if(!copy.rows.some(row=>core.key(row.generic)===core.key(generic)))copy.rows.push({id:next+index,generic,subcategories:[generic],assetType,weight:0,portfolioWeight:0,currentPositions:[],proposedPositions:[],keepCurrent:false,benchmarkTicker:ticker});
@@ -50,7 +50,7 @@ const GdcModel=(()=>{
     function syncGiciBenchmark(models){
         for(const portfolio of models){const base=state.scopes.GDC?.models?.find(item=>core.key(item.name)===core.key(portfolio.name));if(!base)continue;
             for(const source of base.rows){let row=portfolio.rows.find(item=>core.key(item.generic)===core.key(source.generic));
-                if(!row){row={...source,currentPositions:[],proposedPositions:[],keepCurrent:false,portfolioWeight:0};portfolio.rows.push(row);}
+                if(!row){row={...source,currentPositions:[],proposedPositions:[],keepCurrent:false,portfolioWeight:0,currentPortfolioWeight:0};portfolio.rows.push(row);}
                 row.weight=source.weight;row.subcategories=[...source.subcategories];row.assetType=source.assetType;
             }
         }
@@ -194,15 +194,18 @@ const GdcModel=(()=>{
     }
     function allocation(){return core.allocation(model());}
     function fundHistories(){return {...Object.fromEntries(Object.entries(loadedPortfolio?.priceSeries||{}).map(([key,item])=>[key.toUpperCase(),item.data||item])),...state.prices};}
+    function openingWeight(row){return row.currentPortfolioWeight??row.portfolioWeight;}
+    function fundedPosition(item){return Boolean(item.isin)&&item.weight>0;}
     function positions(row,side){
         const source=side==='current'||row.keepCurrent?row.currentPositions:row.proposedPositions;
-        return (source||[]).map(item=>({...item,weight:row.portfolioWeight*item.share/100,fund:scoredFund(item.isin)}));
+        const categoryWeight=side==='current'?openingWeight(row):row.portfolioWeight;
+        return (source||[]).map(item=>({...item,weight:categoryWeight*item.share/100,fund:scoredFund(item.isin)}));
     }
     function effectiveRows(portfolio=model()){return (portfolio?.rows||[]).map(row=>({...row,current:positions(row,'current'),proposed:positions(row,'proposed')}));}
-    function finalPositions(portfolio){return (portfolio?.rows||[]).flatMap(row=>positions(row,'proposed').filter(item=>item.isin&&item.weight>0).map(item=>({row,item})));}
+    function finalPositions(portfolio){return (portfolio?.rows||[]).flatMap(row=>positions(row,'proposed').filter(fundedPosition).map(item=>({row,item})));}
     function fundCount(portfolio){return new Set(finalPositions(portfolio).map(({item})=>item.isin)).size;}
     function proposalRows(rows=effectiveRows()){
-        return rows.flatMap(row=>row.proposed.filter(item=>item.weight>0).map(item=>({generic:row.generic,weight:item.weight,selectedIsin:item.isin,selected:item.fund,benchmark:benchmarkTickers(row)[0]||''})));
+        return rows.flatMap(row=>row.proposed.filter(fundedPosition).map(item=>({generic:row.generic,weight:item.weight,selectedIsin:item.isin,selected:item.fund,benchmark:benchmarkTickers(row)[0]||''})));
     }
     function coverage(rows,key){return FinanceCore.weighted(rows.flatMap(row=>row.proposed.map(item=>({weight:item.weight,[key]:item.fund?.[key]}))),key);}
     function statusText(rows){
@@ -222,7 +225,7 @@ const GdcModel=(()=>{
         if(!Object.keys(state.benchmarkMeta).length)state.benchmarkMeta=loadedPortfolio?.benchCategories||{};
         state.benchmarks=benchmarkSheetToSeriesMap(workbook,findSheet(workbook,['bench','benchmark','benchmarks']));
         state.prices=Object.fromEntries(Object.entries(benchmarkSheetToSeriesMap(workbook,findSheet(workbook,['prices','precios','historicos','historico','posis']))).map(([key,value])=>[key.toUpperCase(),value.data]));
-        if(findSheet(workbook,['Asignacion'])||findSheet(workbook,['GDC Estado'])||findSheet(workbook,['GDC Views']))loadPriorWorkbook(workbook);
+        if(findSheet(workbook,['Asignacion'])||findSheet(workbook,['GDC Estado'])||findSheet(workbook,['GDC Edicion'])||findSheet(workbook,['GDC Views']))loadPriorWorkbook(workbook);
         else {invalidateReport();render();}
         return true;
     }
@@ -231,7 +234,13 @@ const GdcModel=(()=>{
         const value=normalizeIsin(isin);if(value&&row.proposedPositions.some((item,i)=>item.isin===value&&i!==slot)){panel.querySelector('#gdcStatus').textContent='Ese ISIN ya esta en la categoria.';return;}
         const refreshHistory=state.history.length>0;
         if(!row.proposedPositions[slot])row.proposedPositions.push({isin:'',share:100});
-        row.proposedPositions[slot].isin=value;row.keepCurrent=false;syncProfiles(index,'proposal');invalidateReport();render();if(refreshHistory)runHistory();
+        const item=row.proposedPositions[slot];
+        if(item.isin!==value){
+            delete item.rationale;
+            const rationale=row.currentPositions.find(position=>position.isin===value)?.rationale;
+            if(rationale)item.rationale=rationale;
+        }
+        item.isin=value;row.keepCurrent=false;syncProfiles(index,'proposal');invalidateReport();render();if(refreshHistory)runHistory();
     }
     function syncProfiles(index,kind){
         const row=model()?.rows[index],shared=kind==='current'?sharedCurrent:sharedProposal;
@@ -252,7 +261,7 @@ const GdcModel=(()=>{
     function current(index,value){
         const row=model()?.rows[index];if(!row)return;
         const isins=String(value).split(/[;,\s]+/).map(normalizeIsin).filter(Boolean);
-        row.currentPositions=core.transferIsins(core.equalPositions(isins),row.currentPositions);if(row.keepCurrent)row.proposedPositions=row.currentPositions.map(item=>({...item}));syncProfiles(index,'current');if(row.keepCurrent)syncProfiles(index,'proposal');invalidateReport();setTimeout(render,0);
+        row.currentPositions=core.transferIsins(core.equalPositions(isins),row.currentPositions);if(!row.currentPositions.length&&row.keepCurrent){row.keepCurrent=false;row.proposedPositions=[];syncProfiles(index,'proposal');}if(row.keepCurrent)row.proposedPositions=row.currentPositions.map(item=>({...item}));syncProfiles(index,'current');if(row.keepCurrent)syncProfiles(index,'proposal');invalidateReport();setTimeout(render,0);
     }
     function currentWeight(index,slot,value){
         const row=model()?.rows[index];if(!row)return;
@@ -266,9 +275,36 @@ const GdcModel=(()=>{
         const row=model()?.rows[index];if(!row)return;
         const used=new Set(row.proposedPositions.map(item=>item.isin)),next=categoryUniverse(row).find(item=>!used.has(item.isin));
         if(!next){panel.querySelector('#gdcStatus').textContent='No quedan fondos de esta categoria en el universo.';return;}
-        row.proposedPositions=core.equalPositions([...row.proposedPositions.map(item=>item.isin),next.isin]);row.keepCurrent=false;syncProfiles(index,'proposal');invalidateReport();render();
+        row.proposedPositions=core.transferIsins([...row.proposedPositions,{isin:next.isin}],row.proposedPositions);row.keepCurrent=false;syncProfiles(index,'proposal');invalidateReport();render();
     }
-    function removePosition(index,slot){const row=model()?.rows[index];if(!row)return;row.proposedPositions.splice(slot,1);row.proposedPositions=core.normalizePositions(row.proposedPositions);row.keepCurrent=false;syncProfiles(index,'proposal');invalidateReport();render();}
+    function removePosition(index,slot,side){
+        const row=model()?.rows[index];
+        const fromCurrent=side==='current'||row?.keepCurrent;
+        const item=(fromCurrent?row?.currentPositions:row?.proposedPositions)?.[slot];
+        if(!item?.isin)return;
+        const withoutIsin=items=>core.normalizePositions(items.filter(position=>position.isin!==item.isin));
+        const wasKeeping=row.keepCurrent;
+        if(!fromCurrent||wasKeeping)row.proposedPositions=withoutIsin(row.proposedPositions);
+        if(row.currentPositions.some(position=>position.isin===item.isin)){
+            row.currentPositions=withoutIsin(row.currentPositions);
+            if(wasKeeping)row.proposedPositions=row.currentPositions.map(position=>({...position}));
+            if(!row.currentPositions.length)row.keepCurrent=false;
+            syncProfiles(index,'current');
+        }
+        if(!fromCurrent||wasKeeping)syncProfiles(index,'proposal');
+        invalidateReport();render();
+    }
+    function editRationale(input){
+        const [index,slot]=input.dataset.gdcRationale.split(':').map(Number),row=model()?.rows[index];
+        const item=(row?.keepCurrent?row.currentPositions:row?.proposedPositions)?.[slot];
+        if(!item?.isin)return;
+        const value=input.value.trim();
+        if((item.rationale||'')===value)return;
+        for(const position of [...row.currentPositions,...row.proposedPositions].filter(position=>position.isin===item.isin)){
+            if(value)position.rationale=value;else delete position.rationale;
+        }
+        invalidateReport();renderSaveStatus();
+    }
     function positionWeight(index,slot,value){
         const row=model()?.rows[index];if(!row)return;
         try{row.proposedPositions=core.setShare(row.proposedPositions,slot,Number(String(value).replace(',','.')));row.keepCurrent=false;invalidateReport();render();}
@@ -302,20 +338,32 @@ const GdcModel=(()=>{
         for(const fund of matches)fragment.append(new Option(`${fund.isin} · ${fund.name||'-'} · ${fund.category||'-'} · TER ${fmt(fund.ter)}% · score ${fmt(fund.score)}`,fund.isin));
         select.replaceChildren(fragment);select.value=selected&&[...select.options].some(option=>option.value===selected)?selected:'';
     }
+    function weightLabel(value){return value>0&&value<.005?'< 0.01%':`${fmt(value)}%`;}
+    function previewFinalWeights(input){
+        const [index,slot]=input.dataset.gdcWeight.split(':').map(Number),row=model()?.rows[index],value=input.valueAsNumber;
+        if(!row||!Number.isFinite(value)||value<0||value>100)return;
+        core.setShare(row.proposedPositions,slot,value).forEach((item,position)=>{
+            const output=panel.querySelector(`[data-gdc-final-weight="${index}:${position}"]`);
+            if(output&&item.isin)output.textContent=weightLabel(row.portfolioWeight*item.share/100);
+        });
+    }
     function rowHtml(row,index){
         const options=shortlist(row),proposed=positions(row,'proposed'),currentFunds=positions(row,'current');
         const list=options.map((item,i)=>`<tr><td>${i+1}</td><td>${esc(item.name)}<br><small>${esc(item.isin)}</small></td><td>${QualityCore.withTechnical(item.score,true)}</td><td>${fmt(item.ter)}%</td><td>${fmt(item.ret5)}%</td><td>${fmt(item.risk5)}%</td></tr>`).join('');
-        const slots=row.proposedPositions.length?row.proposedPositions:[{isin:'',share:100}];
+        const activePositions=row.keepCurrent?row.currentPositions:row.proposedPositions;
+        const slots=activePositions.length?activePositions:[{isin:'',share:100}];
         const controls=slots.map((item,slot)=>{
             const top=options.map((fund,i)=>`<option value="${esc(fund.isin)}" ${fund.isin===item.isin?'selected':''}>${i+1}. ${esc(fund.isin)} · ${esc(fund.name)} · ${esc(fund.category)} · TER ${fmt(fund.ter)}%</option>`).join('');
             const outside=item.isin&&!options.some(fund=>fund.isin===item.isin)?`<option value="${esc(item.isin)}" selected>${esc(item.isin)} · ${esc(record(item.isin)?.name||'Fuera del top 5')}</option>`:'';
             const classControl=scoreClassControl(item.isin);
-            return `<div class="gdc-proposal-line"><span class="gdc-proposal-number">${slot+1}</span><div><select aria-label="Top 5 para ${esc(row.generic)}, fondo ${slot+1}" data-gdc-select="${index}:${slot}"><option value="">Top 5 · elegir fondo</option>${outside}${top}</select><input type="search" class="gdc-universe-search" data-gdc-universe-search="${index}:${slot}" aria-label="Buscar por ISIN o nombre en ${esc(row.generic)}" placeholder="Buscar ISIN o nombre en el universo"><select aria-label="Universo completo para ${esc(row.generic)}, fondo ${slot+1}" data-gdc-universe="${index}:${slot}"><option value="${esc(item.isin||'')}">${item.isin?`${esc(item.isin)} · ${esc(record(item.isin)?.name||'-')}`:'Universo · buscar o elegir'}</option></select>${classControl}</div><label>Dentro de categoría (%)<input type="number" min="0" max="100" step="0.01" value="${fmt(item.share)}" data-gdc-weight="${index}:${slot}" ${row.keepCurrent?'disabled':''}></label><button type="button" data-gdc-remove="${index}:${slot}" title="Quitar fondo" aria-label="Quitar fondo ${slot+1}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>`;
+            const ref=`${index}:${slot}`,finalWeight=item.isin?row.portfolioWeight*item.share/100:0;
+            return `<div class="gdc-proposal-line"><span class="gdc-proposal-number">${slot+1}</span><div><select aria-label="Top 5 para ${esc(row.generic)}, fondo ${slot+1}" data-gdc-select="${index}:${slot}"><option value="">Top 5 · elegir fondo</option>${outside}${top}</select><input type="search" class="gdc-universe-search" data-gdc-universe-search="${index}:${slot}" aria-label="Buscar por ISIN o nombre en ${esc(row.generic)}" placeholder="Buscar ISIN o nombre en el universo"><select aria-label="Universo completo para ${esc(row.generic)}, fondo ${slot+1}" data-gdc-universe="${index}:${slot}"><option value="${esc(item.isin||'')}">${item.isin?`${esc(item.isin)} · ${esc(record(item.isin)?.name||'-')}`:'Universo · buscar o elegir'}</option></select>${classControl}</div><label class="gdc-fund-rationale">Racional del fondo<textarea rows="2" data-gdc-rationale="${ref}" aria-label="Racional de ${esc(item.isin||'fondo '+(slot+1))}" placeholder="Ej. diversificación o duración" ${item.isin?'':'disabled'}>${esc(item.rationale||'')}</textarea></label><label>En categoría (%)<input type="number" min="0" max="100" step="0.01" value="${fmt(item.share)}" data-gdc-weight="${ref}" ${row.keepCurrent||!item.isin?'disabled':''}></label><div class="gdc-final-weight"><span>En cartera</span><output data-gdc-final-weight="${ref}">${item.isin?esc(weightLabel(finalWeight)):'—'}</output></div><button type="button" data-gdc-remove="${ref}" title="Quitar fondo" aria-label="Quitar fondo ${slot+1}" ${item.isin?'':'disabled'}><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>`;
         }).join('');
+        const currentControls=currentFunds.map((item,slot)=>`<div class="gdc-current-position"><div class="gdc-current-position-heading"><div><strong>${esc(item.isin)}</strong><small>${esc(item.fund?.name||fundName(item.isin)||'')}</small></div><label>En categoría (%)<input type="number" min="0" max="100" step="0.01" value="${fmt(item.share)}" data-gdc-current-weight="${index}:${slot}" aria-label="Peso actual ${esc(item.isin)} en ${esc(row.generic)}"></label><button type="button" data-gdc-remove-current="${index}:${slot}" aria-label="Quitar posición actual ${esc(item.isin)}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>${scoreClassControl(item.isin)}</div>`).join('');
         const currentTer=weightedMetric(currentFunds,'ter').value,currentScore=weightedMetric(currentFunds,'score').value;
         const info=proposed.map(item=>`<div>${esc(item.fund?.name||item.isin)}<br>${QualityCore.withTechnical(item.fund?.score,true)} · TER ${fmt(item.fund?.ter)}% · ${fmt(item.weight)}% cartera${item.fund?.scoreClassIsin&&item.fund.scoreClassIsin!==item.isin?`<br><small>Score tomado de ${esc(item.fund.scoreClassIsin)}${item.fund.scoreClassMatch==='revisar'?' · candidato elegido manualmente':''}; TER del ISIN seleccionado.</small>`:''}${Number.isFinite(currentTer)&&Number.isFinite(item.fund?.ter)?`<br><small>TER vs actual ${fmt(item.fund.ter-currentTer)} pp</small>`:''}${Number.isFinite(currentScore)&&Number.isFinite(item.fund?.score)?`<br><small>Score vs actual ${fmt(item.fund.score-currentScore)}</small>`:''}</div>`).join('');
         const peersHtml=proposed.map(item=>{const peer=peers(item.fund);return `<div>${esc(item.fund?.category||'-')}<br>Calidad ${fmt(peer?.meanScore)} · TER ${fmt(peer?.meanTer)}%</div>`;}).join('');
-        return `<tr><td><b>${esc(row.generic)}</b><br><small>${row.subcategories.map(esc).join(' · ')}</small><select class="gdc-asset-type" data-gdc-asset-type="${index}" aria-label="Tipo de activo ${esc(row.generic)}"><option value="RV" ${row.assetType==='RV'?'selected':''}>RV</option><option value="RF" ${row.assetType==='RF'?'selected':''}>RF</option><option value="Otros" ${row.assetType==='Otros'?'selected':''}>Otros</option></select></td><td class="gdc-benchmark-name">${benchmarkNames(row).map(esc).join('<br>')||'Sin índice asociado'}</td><td>${fmt(row.weight)}%</td><td><input class="gdc-portfolio-weight" type="number" min="0" max="100" step="0.01" value="${fmt(row.portfolioWeight)}" data-gdc-portfolio-weight="${index}" aria-label="Peso de cartera ${esc(row.generic)}">%</td><td><textarea class="gdc-current" rows="${Math.max(2,Math.min(4,currentFunds.length))}" aria-label="ISIN actuales ${esc(row.generic)}" data-gdc-current="${index}" placeholder="Un ISIN por línea">${esc(currentFunds.map(item=>item.isin).join('\n'))}</textarea><small>${currentFunds.map(item=>`${esc(item.fund?.name||item.isin)} · ${fmt(item.share)}%`).join('<br>')}</small>${currentFunds.map(item=>scoreClassControl(item.isin)).join('')}</td><td><label class="gdc-keep-current"><input type="checkbox" data-gdc-keep="${index}" ${row.keepCurrent?'checked':''} ${!currentFunds.length?'disabled':''}> Mantener posiciones actuales</label>${controls}<button type="button" data-gdc-add="${index}" ${row.keepCurrent?'disabled':''}><i class="fa-solid fa-plus" aria-hidden="true"></i> Añadir fondo</button><details><summary>Ver los 5 mejores</summary><table class="gdc-top-table"><thead><tr><th>#</th><th>Fondo</th><th>Calidad</th><th>TER</th><th>Ret 5A</th><th>Riesgo 5A</th></tr></thead><tbody>${list||'<tr><td colspan="6">Sin fondos scoreados para estas categorías.</td></tr>'}</tbody></table></details></td><td class="gdc-position-summary">${info||'-'}</td><td class="gdc-position-summary">${peersHtml||'-'}</td></tr>`;
+        return `<tr><td><b>${esc(row.generic)}</b><br><small>${row.subcategories.map(esc).join(' · ')}</small><select class="gdc-asset-type" data-gdc-asset-type="${index}" aria-label="Tipo de activo ${esc(row.generic)}"><option value="RV" ${row.assetType==='RV'?'selected':''}>RV</option><option value="RF" ${row.assetType==='RF'?'selected':''}>RF</option><option value="Otros" ${row.assetType==='Otros'?'selected':''}>Otros</option></select></td><td class="gdc-benchmark-name">${benchmarkNames(row).map(esc).join('<br>')||'Sin índice asociado'}</td><td>${fmt(row.weight)}%</td><td><input class="gdc-portfolio-weight" type="number" min="0" max="100" step="0.01" value="${fmt(row.portfolioWeight)}" data-gdc-portfolio-weight="${index}" aria-label="Peso de cartera ${esc(row.generic)}">%</td><td><textarea class="gdc-current" rows="${Math.max(2,Math.min(4,currentFunds.length))}" aria-label="ISIN actuales ${esc(row.generic)}" data-gdc-current="${index}" placeholder="Un ISIN por línea">${esc(currentFunds.map(item=>item.isin).join('\n'))}</textarea><div class="gdc-current-positions">${currentControls}</div></td><td><label class="gdc-keep-current"><input type="checkbox" data-gdc-keep="${index}" ${row.keepCurrent?'checked':''} ${!currentFunds.length?'disabled':''}> Mantener posiciones actuales</label>${controls}<button type="button" data-gdc-add="${index}" ${row.keepCurrent?'disabled':''}><i class="fa-solid fa-plus" aria-hidden="true"></i> Añadir fondo</button><details><summary>Ver los 5 mejores</summary><table class="gdc-top-table"><thead><tr><th>#</th><th>Fondo</th><th>Calidad</th><th>TER</th><th>Ret 5A</th><th>Riesgo 5A</th></tr></thead><tbody>${list||'<tr><td colspan="6">Sin fondos scoreados para estas categorías.</td></tr>'}</tbody></table></details></td><td class="gdc-position-summary">${info||'-'}</td><td class="gdc-position-summary">${peersHtml||'-'}</td></tr>`;
     }
     function viewChange(category){
         if(!state.previousViewDate)return 'Primer comité';
@@ -399,8 +447,55 @@ const GdcModel=(()=>{
         const summaries=state.models.map(item=>{const values=rfProfile(item);return `<tr><th scope="row">${esc(item.name)}</th><td>${metricPct(values.benchmark.ytm)}</td><td>${fmt(values.benchmark.duration)}</td><td>${fmt(values.benchmark.coverage*100)}%</td><td>${metricPct(values.portfolio.ytm)}</td><td>${fmt(values.portfolio.duration)}</td><td>${fmt(values.portfolio.coverage*100)}%</td></tr>`;}).join('');
         container.innerHTML=`<h4>Renta fija · YTM y duración modificada</h4><div class="proposal-chart-scroll"><table class="wide-report-table gdc-rf-table"><thead><tr><th>Instrumento</th><th>Duración modificada (años)</th><th>YTM anual</th></tr></thead><tbody>${lines||'<tr><td colspan="3">Sin índices o fondos de renta fija asociados.</td></tr>'}</tbody></table></div><h4>Comparación por perfil</h4><div class="proposal-chart-scroll"><table class="wide-report-table"><thead><tr><th>Perfil</th><th>YTM benchmark RF</th><th>Duración benchmark RF</th><th>Cobertura</th><th>YTM cartera RF</th><th>Duración cartera RF</th><th>Cobertura</th></tr></thead><tbody>${summaries}</tbody></table></div><p class="workspace-context">Medias ponderadas solo dentro de la manga RF: pesos benchmark para índices y pesos propuestos para fondos. Se muestran YTM y duración agregadas solo con cobertura del 100%; no se imputan datos ausentes. Si un índice representa una cesta, introduce sus métricas consolidadas. La YTM de un fondo es orientativa, no su rentabilidad garantizada; la duración aproxima sensibilidad a cambios pequeños y paralelos de tipos, sin convexidad ni crédito.</p>`;
     }
+    function renderPositionChanges(portfolio){
+        const section=panel.querySelector('#gdcPositionChanges');
+        section.hidden=!portfolio;
+        if(!portfolio||!window.Plotly)return;
+        const categories=portfolio.rows.map(row=>({name:row.generic,label:row.generic,before:openingWeight(row),after:row.portfolioWeight}))
+            .filter(item=>item.before>0||item.after>0);
+        const funds=new Map();
+        for(const row of portfolio.rows){
+            for(const [side,key] of [['current','before'],['proposed','after']]){
+                for(const item of positions(row,side)){
+                    const weight=item.weight;
+                    if(!item.isin||!(weight>0))continue;
+                    const name=fundName(item.isin)||item.isin;
+                    const entry=funds.get(item.isin)||{name:name===item.isin?name:`${name} · ${item.isin}`,label:name,before:0,after:0};
+                    entry[key]+=weight;
+                    funds.set(item.isin,entry);
+                }
+            }
+        }
+        const order=(a,b)=>Math.max(b.before,b.after)-Math.max(a.before,a.after)||a.label.localeCompare(b.label,'es');
+        const fundRows=[...funds.values()].sort(order);
+        categories.sort(order);
+        const signature=JSON.stringify([state.mode,portfolio.name,categories,fundRows]);
+        if(signature===renderedPositionChanges)return;
+        renderedPositionChanges=signature;
+        for(const [id,title,items,emptyMessage] of [
+            ['gdcCategoryChanges','Asignación por categoría',categories,'No hay categorías con peso.'],
+            ['gdcFundChanges','Peso por fondo',fundRows,'Selecciona fondos con peso para ver sus posiciones.']
+        ]){
+            const chart=panel.querySelector('#'+id);
+            if(!items.length){if(chart.data)Plotly.purge(chart);chart.textContent=emptyMessage;continue;}
+            if(!chart.data)chart.textContent='';
+            const axis=items.map((_,index)=>index),max=Math.max(...items.flatMap(item=>[item.before,item.after]));
+            const traces=[['Antes','before','proposal'],['Después','after','origin']].map(([name,key,financialRole])=>({
+                type:'bar',orientation:'h',name,meta:{financialRole},y:axis,x:items.map(item=>item[key]),
+                text:items.map(item=>item[key]>0?weightLabel(item[key]):''),textposition:'outside',cliponaxis:false,
+                customdata:items.map(item=>item.name),hovertemplate:'%{customdata}<br>'+name+': %{x:.4f}%<extra></extra>'
+            }));
+            FinancialVisuals.newPlot(chart,traces,{
+                title,barmode:'group',height:Math.max(260,items.length*32+105),
+                xaxis:{title:'Peso en la cartera (%)',range:[0,max*1.23],fixedrange:true},
+                yaxis:{autorange:'reversed',tickvals:axis,ticktext:items.map(item=>esc(item.label.length>24?item.label.slice(0,23)+'…':item.label)),fixedrange:true},
+                legend:{orientation:'h',x:0,y:1.13,yanchor:'bottom'},margin:{t:86,l:150,r:18,b:50}
+            },{responsive:true,displayModeBar:false});
+        }
+    }
     function render(){
         if(!panel)return;const selected=model();
+        for(const portfolio of state.models)for(const row of portfolio.rows)row.currentPortfolioWeight??=row.portfolioWeight;
         panel.querySelector('.workspace-heading h3').textContent=`Cartera modelo ${modePrefix()}`;
         panel.querySelectorAll('[data-gdc-mode]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.gdcMode===state.mode)));
         panel.querySelector('#giciImport').hidden=true;
@@ -412,6 +507,7 @@ const GdcModel=(()=>{
         if(transferStatus){transferStatus.hidden=!log.length;transferStatus.textContent=log.length?`${log.length} sustituciones registradas desde Posiciones agregadas. Última transferencia: ${new Date(log.at(-1).at).toLocaleString('es-ES')}. Las propuestas y su registro se guardan con «Actualizar archivo de origen» de ${state.mode}.`:'';}
         renderSaveStatus();
         panel.querySelector('#gdcControls').hidden=!selected;panel.querySelector('#gdcBody').innerHTML=selected?selected.rows.map(rowHtml).join(''):'';
+        renderPositionChanges(selected);
         if(!selected)return;
         panel.querySelectorAll('#gdcBody > tr').forEach((tr,index)=>tr.querySelector('td:first-child b')?.insertAdjacentHTML('afterend',viewIndicator(selected.rows[index].generic)));
         renderViewTable();
@@ -425,18 +521,6 @@ const GdcModel=(()=>{
                 checkbox.checked=shared.has(selected.rows[index].id);checkbox.disabled=state.models.length<2;
                 label.append(checkbox,document.createTextNode(' Aplicar ISIN a otros perfiles'));
                 (kind==='proposal'?control.closest('label'):control).insertAdjacentElement('afterend',label);
-                if(kind==='current'&&selected.rows[index].currentPositions.length){
-                    const weights=document.createElement('div');weights.className='gdc-current-weights';
-                    selected.rows[index].currentPositions.forEach((item,slot)=>{
-                        const field=document.createElement('label'),input=document.createElement('input');
-                        field.textContent=`${item.isin} · ${fundName(item.isin)||'Fondo'} `;
-                        input.type='number';input.min='0';input.max='100';input.step='0.01';input.value=fmt(item.share);
-                        input.dataset.gdcCurrentWeight=`${index}:${slot}`;input.setAttribute('aria-label',`Peso actual ${item.isin} en ${selected.rows[index].generic}`);
-                        field.append(input,document.createTextNode('%'));weights.append(field);
-                    });
-                    label.insertAdjacentElement('afterend',weights);
-                    const oldSummary=control.closest('td').querySelector('small');if(oldSummary)oldSummary.hidden=true;
-                }
             });
         }
         const values=allocation(),profileSelect=panel.querySelector('#gdcProfile');
@@ -478,9 +562,9 @@ const GdcModel=(()=>{
         add('Carteras Modelo',[['Categoria','Subcategoria',...state.models.map(item=>item.name)],...original.map(row=>[row.generic,row.subcategories.join('; '),...state.models.map(item=>item.rows.find(candidate=>candidate.id===row.id)?.weight||0)])]);
         const summary=[[`Comité ${modePrefix()} · benchmark frente a cartera`],['Fecha',date],['Barras: █ RV · ▒ RF · ░ Otros; cada símbolo representa aproximadamente 2 puntos porcentuales'],['Posición en banda (%) = (RV cartera - mínimo RV) / (máximo RV - mínimo RV) × 100; 0% límite inferior, 50% neutral, 100% límite superior.'],[],['Perfil','Banda RV','Neutral RV (%)','Posición en banda (%)','RV benchmark (%)','RV cartera (%)','RF cartera (%)','Otros cartera (%)','Peso total cartera (%)','Estado','RV / RF / Otros · cartera']];
         summary.at(-1).push('YTM bench RF (%)','Dur. bench RF (años)','Cobertura bench RF (%)','YTM cartera RF (%)','Dur. cartera RF (años)','Cobertura cartera RF (%)');
-        const editionRows=[['Modelo','Categoria GDC','Lado','Orden','ISIN','Peso (%)','Mantener actuales','Compartir actuales','Compartir propuesta']];
-        const allocationRows=[['Modelo','Categoria GDC','Peso benchmark (%)','Peso cartera (%)','Tipo activo','Perfil RV']];
-        const monthly=[['Modelo','Categoria GDC','ISIN','Peso dentro categoria (%)','Peso categoria cartera (%)','Peso benchmark (%)','Fecha','Nombre fondo']];
+        const editionRows=[['Modelo','Categoria GDC','Lado','Orden','ISIN','Peso (%)','Mantener actuales','Compartir actuales','Compartir propuesta','Racional del fondo']];
+        const allocationRows=[['Modelo','Categoria GDC','Peso benchmark (%)','Peso cartera (%)','Tipo activo','Perfil RV','Peso cartera inicial (%)']];
+        const monthly=[['Modelo','Categoria GDC','ISIN','Peso dentro categoria (%)','Peso categoria cartera (%)','Peso benchmark (%)','Fecha','Nombre fondo','Racional del fondo']];
         const usedNames=new Set(['resumen','carteras modelo','gdc estado','gici estado','gdc edicion','gici edicion','gdc parametros','gici parametros','gdc nombres','gici nombres','gdc views','gdc expected','gdc rf','gdc score','gici score','gdc transferencias','gici transferencias','tipo modelo','asignacion']),profileSheets=[];
         const tabName=name=>{const base=String(name||'Perfil').replace(/[\\/?*\[\]:]/g,' ').trim().slice(0,26)||'Perfil';let candidate=base,n=2;while(usedNames.has(candidate.toLowerCase()))candidate=`${base.slice(0,26-String(n).length-1)} ${n++}`;usedNames.add(candidate.toLowerCase());return candidate;};
         state.models.forEach(portfolio=>{
@@ -488,17 +572,17 @@ const GdcModel=(()=>{
             const bar='█'.repeat(Math.round(values.portfolioRv/2))+'▒'.repeat(Math.round(values.portfolioRf/2))+'░'.repeat(Math.round(values.portfolioOther/2));
             const rf=rfProfile(portfolio),cell=value=>Number.isFinite(value)?value:'';
             summary.push([portfolio.name,band?`${band[0]}–${band[1]}%`:'Sin asignar',Number.isFinite(values.neutral)?values.neutral:'',Number.isFinite(values.bandPosition)?values.bandPosition:'',values.benchmarkRv,values.portfolioRv,values.portfolioRf,values.portfolioOther,values.portfolioTotal,band?(inside?'Dentro de banda':'Fuera de banda'):'Sin perfil',bar,cell(rf.benchmark.ytm),cell(rf.benchmark.duration),rf.benchmark.coverage*100,cell(rf.portfolio.ytm),cell(rf.portfolio.duration),rf.portfolio.coverage*100]);
-            const detail=[['Perfil',portfolio.name],['Fecha',date],['Fuente benchmark',state.source],['Banda RV',band?`${band[0]}–${band[1]}%`:'Sin asignar'],['Neutral RV (%)',Number.isFinite(values.neutral)?values.neutral:''],['Posición en banda (%)',Number.isFinite(values.bandPosition)?values.bandPosition:''],['RV benchmark (%)',values.benchmarkRv],['RV cartera (%)',values.portfolioRv],['Peso total cartera (%)',values.portfolioTotal],[],['Categoria GDC','Subcategorias Morningstar','Indice Morningstar','Tipo activo','Benchmark (%)','Cartera (%)','Desviacion (pp)','ISIN actual(es)','ISIN seleccionado','Fondo seleccionado','Peso dentro categoria (%)','Peso cartera fondo (%)','TER (%)','Score']];
+            const detail=[['Perfil',portfolio.name],['Fecha',date],['Fuente benchmark',state.source],['Banda RV',band?`${band[0]}–${band[1]}%`:'Sin asignar'],['Neutral RV (%)',Number.isFinite(values.neutral)?values.neutral:''],['Posición en banda (%)',Number.isFinite(values.bandPosition)?values.bandPosition:''],['RV benchmark (%)',values.benchmarkRv],['RV cartera (%)',values.portfolioRv],['Peso total cartera (%)',values.portfolioTotal],[],['Categoria GDC','Subcategorias Morningstar','Indice Morningstar','Tipo activo','Benchmark (%)','Cartera (%)','Desviacion (pp)','ISIN actual(es)','ISIN seleccionado','Fondo seleccionado','Peso dentro categoria (%)','Peso cartera fondo (%)','TER (%)','Score','Racional del fondo']];
             detail.splice(-2,0,['YTM benchmark RF (%)',cell(rf.benchmark.ytm)],['Duración benchmark RF (años)',cell(rf.benchmark.duration)],['YTM cartera RF (%)',cell(rf.portfolio.ytm)],['Duración cartera RF (años)',cell(rf.portfolio.duration)]);
             portfolio.rows.forEach(row=>{
-                allocationRows.push([portfolio.name,row.generic,row.weight,row.portfolioWeight,row.assetType,portfolio.profile]);
+                allocationRows.push([portfolio.name,row.generic,row.weight,row.portfolioWeight,row.assetType,portfolio.profile,openingWeight(row)]);
                 for(const [side,positions] of [['Actual',row.currentPositions],['Propuesta',row.proposedPositions]]){
-                    (positions.length?positions:[{isin:'',share:0}]).forEach((item,index)=>editionRows.push([portfolio.name,row.generic,side,index+1,item.isin,item.share,row.keepCurrent?'SI':'NO',sharedCurrent.has(row.id)?'SI':'NO',sharedProposal.has(row.id)?'SI':'NO']));
+                    (positions.length?positions:[{isin:'',share:0}]).forEach((item,index)=>editionRows.push([portfolio.name,row.generic,side,index+1,item.isin,item.share,row.keepCurrent?'SI':'NO',sharedCurrent.has(row.id)?'SI':'NO',sharedProposal.has(row.id)?'SI':'NO',item.rationale||'']));
                 }
                 const selectedPositions=row.keepCurrent?row.currentPositions:row.proposedPositions;
-                selectedPositions.filter(item=>item.isin).forEach(item=>monthly.push([portfolio.name,row.generic,item.isin,item.share,row.portfolioWeight,row.weight,date,fundName(item.isin)]));
+                selectedPositions.filter(item=>item.isin).forEach(item=>monthly.push([portfolio.name,row.generic,item.isin,item.share,row.portfolioWeight,row.weight,date,fundName(item.isin),item.rationale||'']));
                 const entries=selectedPositions.length?selectedPositions:[{isin:'',share:0}];
-                entries.forEach(item=>{const fund=scoredFund(item.isin);detail.push([row.generic,row.subcategories.join('; '),benchmarkNames(row).join('; '),row.assetType,row.weight,row.portfolioWeight,row.portfolioWeight-row.weight,row.currentPositions.map(position=>position.isin).join('; '),item.isin,fundName(item.isin),item.share,row.portfolioWeight*item.share/100,cell(fund?.ter),cell(fund?.score)]);});
+                entries.forEach(item=>{const fund=scoredFund(item.isin);detail.push([row.generic,row.subcategories.join('; '),benchmarkNames(row).join('; '),row.assetType,row.weight,row.portfolioWeight,row.portfolioWeight-row.weight,row.currentPositions.map(position=>position.isin).join('; '),item.isin,fundName(item.isin),item.share,row.portfolioWeight*item.share/100,cell(fund?.ter),cell(fund?.score),item.rationale||'']);});
             });
             profileSheets.push([tabName(portfolio.name),detail]);
         });
@@ -575,7 +659,8 @@ const GdcModel=(()=>{
             state.rfMetrics[`${kind==='INDICE'?'B':'F'}:${id}`]={duration:Number.isFinite(duration)&&duration>=0?duration:null,ytm:Number.isFinite(ytm)?ytm:null};
         }
         const sheet=findSheet(workbook,[`${modePrefix()} Estado`]),allocationSheet=findSheet(workbook,['Asignacion']);
-        if(!sheet&&!allocationSheet){invalidateReport();render();return {positions:0,weights:0,baseOnly:true};}
+        const editionSheet=findSheet(workbook,[`${modePrefix()} Edicion`]);
+        if(!sheet&&!allocationSheet&&!editionSheet){invalidateReport();render();return {positions:0,weights:0,baseOnly:true};}
         const namesSheet=findSheet(workbook,[`${modePrefix()} Nombres`]);
         state.scoreClassByIsin={};const scoreSheet=findSheet(workbook,[`${modePrefix()} Score`]);
         for(const item of scoreSheet?committeeRows(workbook,scoreSheet):[]){const isin=normalizeIsin(firstValue(item,['ISIN contratado'])),chosen=normalizeIsin(firstValue(item,['Clase utilizada para score'])),manual=String(firstValue(item,['Selección manual'])||'').toLowerCase();if(isin&&chosen&&['sí','si','yes'].includes(manual))state.scoreClassByIsin[isin]=chosen;}
@@ -583,12 +668,13 @@ const GdcModel=(()=>{
         const groups=new Map();
         for(const item of sheet?committeeRows(workbook,sheet):[]){
             const name=String(firstValue(item,['Modelo'])||''),category=String(firstValue(item,['Categoria GDC'])||''),isin=normalizeIsin(firstValue(item,['ISIN']));
-            const share=parseNumber(firstValue(item,['Peso dentro categoria (%)']));
+            const rawShare=firstValue(item,['Peso dentro categoria (%)']),share=rawShare==null||rawShare===''?0:parseNumber(rawShare);
             if(!name||!category||!isin||!Number.isFinite(share)||share<0)continue;
             const key=`${core.key(name)}|${core.key(category)}`;if(!groups.has(key))groups.set(key,[]);
             const savedName=String(firstValue(item,['Nombre fondo','Fondo seleccionado','Nombre'])||'').trim();
             if(savedName&&!record(isin)&&!state.fundNames[isin])state.fundNames[isin]=savedName;
-            groups.get(key).push({isin,share});
+            const rationale=String(firstValue(item,['Racional del fondo','Racional'])||'').trim();
+            groups.get(key).push({isin,share,rationale,categoryWeight:parseNumber(firstValue(item,['Peso categoria cartera (%)']))});
         }
         let count=0,weights=0;
         for(const item of allocationSheet?committeeRows(workbook,allocationSheet):[]){
@@ -598,21 +684,35 @@ const GdcModel=(()=>{
             const weight=parseNumber(firstValue(item,['Peso cartera (%)']));
             if(!Number.isFinite(weight)||weight<0||weight>100)continue;
             row.portfolioWeight=weight;
+            const initialWeight=parseNumber(firstValue(item,['Peso cartera inicial (%)']));
+            row.currentPortfolioWeight=Number.isFinite(initialWeight)&&initialWeight>=0&&initialWeight<=100?initialWeight:weight;
             const type=String(firstValue(item,['Tipo activo'])||'');if(['RV','RF','Otros'].includes(type))row.assetType=type;
             const profile=String(firstValue(item,['Perfil RV'])||'');if(core.bands[profile])portfolio.profile=profile;
             weights++;
         }
         state.models.forEach(portfolio=>portfolio.rows.forEach(row=>{
             const previous=groups.get(`${core.key(portfolio.name)}|${core.key(row.generic)}`);if(!previous?.length)return;
-            const unique=new Map();previous.forEach(item=>unique.set(item.isin,(unique.get(item.isin)||0)+item.share));
-            const total=[...unique.values()].reduce((sum,value)=>sum+value,0);if(!(total>0))return;
-            row.currentPositions=[...unique].map(([isin,share])=>({isin,share:share/total*100}));
+            const unique=new Map();
+            for(const {isin,share,rationale} of previous){
+                const prior=unique.get(isin);
+                unique.set(isin,{isin,share:(prior?.share||0)+share,...(rationale||prior?.rationale?{rationale:rationale||prior.rationale}:{})});
+            }
+            if(row.currentPortfolioWeight===undefined){
+                const initialWeight=previous.find(item=>Number.isFinite(item.categoryWeight)&&item.categoryWeight>=0&&item.categoryWeight<=100)?.categoryWeight;
+                if(initialWeight!==undefined)row.portfolioWeight=initialWeight;
+                row.currentPortfolioWeight=row.portfolioWeight;
+            }
+            row.currentPositions=core.normalizePositions([...unique.values()]);
             row.proposedPositions=row.currentPositions.map(item=>({...item}));row.keepCurrent=true;count+=row.currentPositions.length;
         }));
-        const editionSheet=findSheet(workbook,[`${modePrefix()} Edicion`]);
         if(editionSheet){const entries=committeeRows(workbook,editionSheet);for(const portfolio of state.models)for(const row of portfolio.rows){
             const matches=entries.filter(item=>core.key(firstValue(item,['Modelo']))===core.key(portfolio.name)&&core.key(firstValue(item,['Categoria GDC']))===core.key(row.generic));if(!matches.length)continue;
-            for(const [side,key] of [['Actual','currentPositions'],['Propuesta','proposedPositions']])row[key]=matches.filter(item=>core.key(firstValue(item,['Lado']))===core.key(side)).sort((a,b)=>Number(firstValue(a,['Orden']))-Number(firstValue(b,['Orden']))).map(item=>({isin:normalizeIsin(firstValue(item,['ISIN'])),share:parseNumber(firstValue(item,['Peso (%)']))})).filter(item=>item.isin&&Number.isFinite(item.share)&&item.share>=0);
+            for(const [side,key] of [['Actual','currentPositions'],['Propuesta','proposedPositions']])row[key]=matches.filter(item=>core.key(firstValue(item,['Lado']))===core.key(side)).sort((a,b)=>Number(firstValue(a,['Orden']))-Number(firstValue(b,['Orden']))).map(item=>{
+                const isin=normalizeIsin(firstValue(item,['ISIN'])),rawShare=firstValue(item,['Peso (%)']);
+                const share=rawShare==null||rawShare===''?0:parseNumber(rawShare);
+                const rationale=String(firstValue(item,['Racional del fondo','Racional'])||'').trim();
+                return {isin,share,...(rationale?{rationale}:{})};
+            }).filter(item=>item.isin&&Number.isFinite(item.share)&&item.share>=0);
             row.keepCurrent=String(firstValue(matches[0],['Mantener actuales'])).toUpperCase()==='SI';
             if(String(firstValue(matches[0],['Compartir actuales'])).toUpperCase()==='SI')sharedCurrent.add(row.id);
             if(String(firstValue(matches[0],['Compartir propuesta'])).toUpperCase()==='SI')sharedProposal.add(row.id);
@@ -664,9 +764,10 @@ const GdcModel=(()=>{
         return `<section class="block report-keep-together gdc-peer-report"><h3>${esc(row.generic)} · ${esc(fund?.name||item.isin)}</h3><p>${esc(item.isin)} · peso en cartera ${fmt(item.weight)}% · ${esc(fund?.category||row.subcategories.join('; '))}</p>${image?`<figure><img src="${image}" alt="Calidad y TER de ${esc(row.generic)} frente a peers"></figure>`:'<p>Sin métricas suficientes para representar la comparación.</p>'}<table class="wide-report-table"><thead><tr><th>Referencia</th><th>Fondo</th><th>Calidad</th><th>TER</th><th>Ret 5A</th><th>Riesgo 5A</th></tr></thead><tbody>${row.keepCurrent?'':cells('Actual',row.current.length?currentSummary:null)}${cells(row.keepCurrent?'Sin cambio':'Propuesta',fund)}${cells('Media peers',mean)}</tbody></table><p class="gdc-peer-coverage">Ret 5A: ${ret.count}/${cohort.length} peers con dato; riesgo 5A: ${risk.count}/${cohort.length}. Las medias se calculan con los peers que tienen cada métrica.</p></section>`;
     }
     async function report(){
+        commitPendingEditor();
         const selected=model();if(!selected)return;
         if(Math.abs(allocation().portfolioTotal-100)>.05)throw new Error('Normaliza los pesos de la cartera al 100% antes de generar el informe.');
-        const rows=effectiveRows().filter(row=>row.portfolioWeight>0),values=allocation(),score=coverage(rows,'score'),ter=coverage(rows,'ter');
+        const rows=effectiveRows().filter(row=>row.portfolioWeight>0).map(row=>({...row,current:row.current.filter(fundedPosition),proposed:row.proposed.filter(fundedPosition)})),values=allocation(),score=coverage(rows,'score'),ter=coverage(rows,'ter');
         const peerSections=[];for(const row of rows)for(const item of row.proposed)peerSections.push(await peerReportSection(row,item));
         const comparable=rows.map(row=>({weight:row.portfolioWeight,current:weightedMetric(row.current,'ter'),proposed:weightedMetric(row.proposed,'ter')})).filter(item=>item.current.coverage>.999&&item.proposed.coverage>.999);
         const saving=comparable.length?comparable.reduce((sum,item)=>sum+item.weight/100*(item.current.value-item.proposed.value),0):NaN;
@@ -675,7 +776,7 @@ const GdcModel=(()=>{
         const savingText=Number.isFinite(saving)
             ? `Reduccion estimada de TER: ${fmt(saving)} pp; cobertura ${comparable.reduce((sum,item)=>sum+item.weight,0).toFixed(1)}% del modelo. No equivale a un ahorro monetario sin AUM declarado.`
             : 'Reduccion de TER pendiente de informar las posiciones actuales y sus costes.';
-        const positions=rows.flatMap(row=>row.proposed.map(item=>`<tr><td>${esc(row.generic)}</td><td>${fmt(row.weight)}%</td><td>${fmt(row.portfolioWeight)}%</td><td>${esc(row.current.map(position=>position.isin).join('; ')||'-')}</td><td>${esc(item.isin)}</td><td>${esc(item.fund?.name||'-')}</td><td>${fmt(item.weight)}%</td><td>${QualityCore.withTechnical(item.fund?.score,true)}</td><td>${metricPct(item.fund?.ter)}</td></tr>`)).join('');
+        const positions=rows.flatMap(row=>row.proposed.map(item=>`<tr><td>${esc(row.generic)}</td><td>${fmt(row.weight)}%</td><td>${fmt(row.portfolioWeight)}%</td><td>${esc(row.current.map(position=>position.isin).join('; ')||'-')}</td><td>${esc(item.isin)}</td><td>${esc(item.fund?.name||fundName(item.isin)||'-')}</td><td class="gdc-report-rationale">${esc(item.rationale||'—').replace(/\n/g,'<br>')}</td><td>${esc(weightLabel(item.weight))}</td><td>${QualityCore.withTechnical(item.fund?.score,true)}</td><td>${metricPct(item.fund?.ter)}</td></tr>`)).join('');
         const metricRows=rows.flatMap(row=>row.proposed.map(item=>`<tr><td>${esc(row.generic)}<br><small>${esc(item.isin)}</small></td><td>${QualityCore.withTechnical(weightedMetric(row.current,'score').value,true)}</td><td>${metricPct(weightedMetric(row.current,'ter').value)}</td><td>${metricPct(weightedMetric(row.current,'ret5').value)}</td><td>${metricPct(weightedMetric(row.current,'risk5').value)}</td><td>${QualityCore.withTechnical(item.fund?.score,true)}</td><td>${metricPct(item.fund?.ter)}</td><td>${metricPct(item.fund?.ret5)}</td><td>${metricPct(item.fund?.risk5)}</td></tr>`)).join('');
         const peerSummary=rows.flatMap(row=>row.proposed.map(item=>{const peer=peers(item.fund),score=item.fund?.score,ter=item.fund?.ter;
             const quality=Number.isFinite(score)&&Number.isFinite(peer?.meanScore)?score-peer.meanScore:NaN;
@@ -709,9 +810,9 @@ const GdcModel=(()=>{
             </div><p>${esc(statusText(rows))}</p><p>${savingText}</p>${scoreNotes?`<p>Calidad de referencia tomada de otra clase de la misma familia; TER siempre del ISIN contratado. El score es orientativo y no está recalculado por la diferencia de costes o rentabilidad neta entre clases:</p><ul>${scoreNotes}</ul>`:''}</section>
             <section class="block"><h2>Asignación y límites del perfil</h2><table class="wide-report-table"><thead><tr><th>Banda RV</th><th>Punto neutral</th><th>Posición en banda</th><th>RV benchmark</th><th>RV cartera</th><th>RF cartera</th><th>Otros</th><th>Estado</th></tr></thead><tbody><tr><td>${band}</td><td>${metricPct(values.neutral)}</td><td>${metricPct(values.bandPosition)}</td><td>${metricPct(values.benchmarkRv)}</td><td>${metricPct(values.portfolioRv)}</td><td>${metricPct(values.portfolioRf)}</td><td>${metricPct(values.portfolioOther)}</td><td>${bandStatus}</td></tr></tbody></table><p>Posición en banda = (RV cartera − límite inferior) / (límite superior − límite inferior) × 100. 0% equivale al mínimo, 50% al punto neutral y 100% al máximo; fuera de ese intervalo indica incumplimiento. Los pesos de Carteras Modelo son el benchmark fijo. Las categorías Otros no se imputan a RV ni RF.</p>${pie?`<figure class="gdc-allocation-pie" style="margin:10px 0;text-align:center"><img style="display:block;width:100%;max-width:900px;height:auto;margin:0 auto" src="${pie}" alt="Distribución de la cartera por categoría genérica"></figure>`:''}</section>
             <section class="block"><h2>Metodología y fuentes</h2><p>El benchmark utiliza pesos fijos; las categorías fuera del benchmark tienen peso de referencia cero. La comparación histórica no ajusta costes, impuestos ni cambio de divisa.</p><p>Fuente: ${esc(state.source)}. Score interno 0-4 convertido en 1-5 estrellas; media entre categorías orientativa. Peers Morningstar. Resultados no garantizados.</p></section>
-            <section class="block"><h2>Posiciones actuales y propuesta</h2><table class="wide-report-table"><colgroup><col style="width:13%"><col style="width:7%"><col style="width:7%"><col style="width:15%"><col style="width:12%"><col style="width:22%"><col style="width:8%"><col style="width:10%"><col style="width:6%"></colgroup>
-                <thead><tr><th>Categoria</th><th>Bench</th><th>Cartera</th><th>ISIN actual(es)</th><th>ISIN seleccionado</th><th>Fondo seleccionado</th><th>Peso fondo</th><th>Calidad</th><th>TER</th></tr></thead>
-                <tbody>${positions}</tbody>
+            <section class="block"><h2>Posiciones actuales y propuesta</h2><table class="wide-report-table"><colgroup><col style="width:10%"><col style="width:6%"><col style="width:6%"><col style="width:13%"><col style="width:10%"><col style="width:16%"><col style="width:18%"><col style="width:7%"><col style="width:8%"><col style="width:6%"></colgroup>
+                <thead><tr><th>Categoria</th><th>Bench</th><th>Cartera</th><th>ISIN actual(es)</th><th>ISIN seleccionado</th><th>Fondo seleccionado</th><th>Racional del fondo</th><th>Peso fondo</th><th>Calidad</th><th>TER</th></tr></thead>
+                <tbody>${positions||'<tr><td colspan="10">Sin fondos con peso en este perfil.</td></tr>'}</tbody>
             </table></section>
             <section class="block"><h2>Metricas actuales frente a propuestas</h2><table class="wide-report-table">
                 <thead><tr><th>Categoria</th><th>Calidad actual</th><th>TER actual</th><th>Ret 5A actual</th><th>Riesgo 5A actual</th><th>Calidad propuesta</th><th>TER propuesto</th><th>Ret 5A propuesto</th><th>Riesgo 5A propuesto</th></tr></thead>
@@ -742,20 +843,20 @@ const GdcModel=(()=>{
         const rfSummary=profiles.map(({portfolio,rf})=>`<tr><th scope="row">${esc(portfolio.name)}</th><td>${metricPct(rf.benchmark.ytm)}</td><td>${fmt(rf.benchmark.duration)}</td><td>${metricPct(rf.portfolio.ytm)}</td><td>${fmt(rf.portfolio.duration)}</td><td>${fmt(rf.portfolio.coverage*100)}%</td></tr>`).join('');
         const sections=profiles.map(({portfolio,values,score,ter,funds})=>{
             const allocations=portfolio.rows.map(row=>{
-                const selected=positions(row,'proposed').filter(item=>item.isin&&item.weight>0),view=state.views[core.key(row.generic)]?.view||'-';
+                const selected=positions(row,'proposed').filter(fundedPosition),view=state.views[core.key(row.generic)]?.view||'-';
                 return `<tr><td>${esc(row.generic)}<br><small>${esc(benchmarkNames(row).join('; ')||'-')}</small></td><td>${fmt(row.weight)}%</td><td>${fmt(row.portfolioWeight)}%</td><td class="${row.portfolioWeight-row.weight>=0?'good':'bad'}">${row.portfolioWeight-row.weight>=0?'+':''}${fmt(row.portfolioWeight-row.weight)} pp</td><td>${esc(view)}</td><td>${esc(selected.map(item=>item.isin).join('; ')||'-')}</td></tr>`;
             }).join('');
-            const fundRows=funds.map(({row,item})=>`<tr><td>${esc(row.generic)}</td><td>${esc(item.isin)}<br><small>${esc(fundName(item.isin)||item.fund?.name||'Sin nombre en el universo')}</small></td><td>${fmt(item.share)}%</td><td>${fmt(item.weight)}%</td><td>${QualityCore.withTechnical(item.fund?.score,true)}</td><td>${metricPct(item.fund?.ter)}</td><td>${item.fund?.scoreClassIsin&&item.fund.scoreClassIsin!==item.isin?`${esc(item.fund.scoreClassIsin)}${item.fund.scoreClassMatch==='revisar'?' · revisar':''}`:'-'}</td></tr>`).join('');
+            const fundRows=funds.map(({row,item})=>`<tr><td>${esc(row.generic)}</td><td>${esc(item.isin)}<br><small>${esc(fundName(item.isin)||item.fund?.name||'Sin nombre en el universo')}</small></td><td>${fmt(item.share)}%</td><td>${esc(weightLabel(item.weight))}</td><td class="gdc-report-rationale">${esc(item.rationale||'—').replace(/\n/g,'<br>')}</td><td>${QualityCore.withTechnical(item.fund?.score,true)}</td><td>${metricPct(item.fund?.ter)}</td><td>${item.fund?.scoreClassIsin&&item.fund.scoreClassIsin!==item.isin?`${esc(item.fund.scoreClassIsin)}${item.fund.scoreClassMatch==='revisar'?' · revisar':''}`:'-'}</td></tr>`).join('');
             const warnings=[Math.abs(values.portfolioTotal-100)>.05?`Los pesos suman ${fmt(values.portfolioTotal)}%; revisa la cartera antes de utilizarla.`:'',portfolio.rows.some(row=>row.portfolioWeight>0&&!positions(row,'proposed').some(item=>item.isin&&item.weight>0))?'Hay categorías con peso sin fondo seleccionado.':''].filter(Boolean);
-            return `<section class="block"><h2>${esc(portfolio.name)}</h2><p>RV ${fmt(values.portfolioRv)}% · banda ${values.band?`${values.band[0]}–${values.band[1]}%`:'sin asignar'} · neutral ${metricPct(values.neutral)} · posición en banda ${metricPct(values.bandPosition)} · ${new Set(funds.map(({item})=>item.isin)).size} fondos · calidad ${fmt(score.value)} (cobertura ${fmt(score.coverage*100)}%) · TER ${metricPct(ter.value)} (cobertura ${fmt(ter.coverage*100)}%).</p>${warnings.map(warning=>`<p class="bad">${esc(warning)}</p>`).join('')}<h3>Asignación por categoría</h3><table class="wide-report-table"><thead><tr><th>Categoría / índice</th><th>Bench</th><th>Cartera</th><th>Desviación</th><th>View</th><th>ISIN finales</th></tr></thead><tbody>${allocations}</tbody></table><h3>Fondos finales</h3><table class="wide-report-table"><thead><tr><th>Categoría</th><th>ISIN / fondo</th><th>Dentro categoría</th><th>En cartera</th><th>Calidad</th><th>TER</th><th>Clase para score</th></tr></thead><tbody>${fundRows||'<tr><td colspan="7">Sin fondos seleccionados.</td></tr>'}</tbody></table></section>`;
+            return `<section class="block"><h2>${esc(portfolio.name)}</h2><p>RV ${fmt(values.portfolioRv)}% · banda ${values.band?`${values.band[0]}–${values.band[1]}%`:'sin asignar'} · neutral ${metricPct(values.neutral)} · posición en banda ${metricPct(values.bandPosition)} · ${new Set(funds.map(({item})=>item.isin)).size} fondos · calidad ${fmt(score.value)} (cobertura ${fmt(score.coverage*100)}%) · TER ${metricPct(ter.value)} (cobertura ${fmt(ter.coverage*100)}%).</p>${warnings.map(warning=>`<p class="bad">${esc(warning)}</p>`).join('')}<h3>Asignación por categoría</h3><table class="wide-report-table"><thead><tr><th>Categoría / índice</th><th>Bench</th><th>Cartera</th><th>Desviación</th><th>View</th><th>ISIN finales</th></tr></thead><tbody>${allocations}</tbody></table><h3>Fondos finales</h3><table class="wide-report-table"><thead><tr><th>Categoría</th><th>ISIN / fondo</th><th>Dentro categoría</th><th>En cartera</th><th>Racional del fondo</th><th>Calidad</th><th>TER</th><th>Clase para score</th></tr></thead><tbody>${fundRows||'<tr><td colspan="8">Sin fondos seleccionados.</td></tr>'}</tbody></table></section>`;
         }).join('');
         return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"></head><body><div class="report manager-report"><header class="cover"><h1>Comité ${modePrefix()} · carteras modelo</h1><p>${esc(date)} · resumen de todos los perfiles</p></header><section class="block"><h2>View de asset allocation</h2><table class="wide-report-table"><thead><tr><th>Categoría benchmark</th><th>Índice Morningstar</th><th>View</th><th>Cambio ${esc(state.previousViewDate||'vs anterior')}</th><th>Racional</th></tr></thead><tbody>${views}</tbody></table><p>UW, Neutral y OW son views relativos al benchmark. Los pesos de cada perfil se ajustan por separado.</p></section><section class="block"><h2>Resumen de perfiles</h2><table class="wide-report-table"><thead><tr><th>Perfil</th><th>RV bench</th><th>RV cartera</th><th>Banda RV</th><th>En banda</th><th>Fondos</th><th>Calidad</th><th>TER</th><th>Total</th></tr></thead><tbody>${summary}</tbody></table><p>Fondos = ISIN distintos con peso positivo en la selección final. Calidad y TER ponderados sobre el peso con dato; las coberturas figuran en el detalle.</p></section><section class="block"><h2>Renta fija por perfil</h2><table class="wide-report-table"><thead><tr><th>Perfil</th><th>YTM bench RF</th><th>Dur. bench RF</th><th>YTM cartera RF</th><th>Dur. cartera RF</th><th>Cobertura cartera</th></tr></thead><tbody>${rfSummary}</tbody></table><p>YTM y duración modificada son medias ponderadas dentro de RF; sin cobertura completa se muestran pendientes. YTM no garantiza retorno.</p></section>${sections}<footer>Fuente: ${esc(state.source||'Excel de carteras modelo')}. Benchmark fijo según los pesos importados. Desviación = peso de cartera menos peso de benchmark, en puntos porcentuales. Posición en banda = (RV cartera − mínimo RV) / amplitud de banda × 100. La calidad usa el score técnico del ranking (0–4) convertido en 1–5 estrellas; si procede de otra clase, es orientativa y no se recalcula por la diferencia de costes. El TER siempre corresponde al ISIN contratado. Una clase marcada «revisar» requiere confirmar equivalencia. No se incluyen costes de transacción, impuestos ni garantías de rentabilidad.</footer></div></body></html>`;
     }
-    function committeeReport(){state.committeeReportHtml=committeeReportHtml();ReportDesign.preview(panel.querySelector('#gdcReportPreview'),state.committeeReportHtml);panel.classList.add('gdc-report-open');return state.committeeReportHtml;}
+    function committeeReport(){commitPendingEditor();state.committeeReportHtml=committeeReportHtml();ReportDesign.preview(panel.querySelector('#gdcReportPreview'),state.committeeReportHtml);panel.classList.add('gdc-report-open');return state.committeeReportHtml;}
     function historyRows(){
         const prices=fundHistories(),benchmarks={...loadedPortfolio?.benchmarks,...state.benchmarks};
         const find=(source,key)=>source[key]||Object.entries(source).find(([ticker])=>ticker.toLowerCase()===key.toLowerCase())?.[1];
-        return effectiveRows().flatMap(row=>row.proposed.filter(item=>item.weight>0).map(item=>{
+        return effectiveRows().flatMap(row=>row.proposed.filter(fundedPosition).map(item=>{
             const ticker=String(benchmarkTickers(row)[0]||'').toUpperCase(),fund=find(prices,item.isin),bench=find(benchmarks,ticker);
             if(!fund||!bench)return {row,item,ticker,reason:!ticker?'Índice sin mapear':!fund?'Falta histórico del fondo':'Falta histórico del índice'};
             try{return {row,item,ticker,result:MultiAssetCompare.compare([{ticker:item.isin,name:fundName(item.isin)||item.isin,data:fund.data||fund}], 'ALL',0,{ticker,name:benchmarkInfo(ticker).name,data:bench.data||bench})};}
@@ -832,7 +933,7 @@ const GdcModel=(()=>{
     }
     function init(){
         panel=document.getElementById('workspaceModel');if(!panel)return;
-        panel.innerHTML=`<div class="workspace-heading"><div><h3>Cartera modelo GDC</h3></div><div class="gdc-mode-tabs" role="group" aria-label="Tipo de cartera modelo"><button type="button" data-gdc-mode="GDC">Cartera modelo GDC</button><button type="button" data-gdc-mode="GICI">Cartera modelo GICI</button></div></div><div class="workspace-tools"><label class="gdc-upload">Importar Excel base <input id="gdcFile" type="file" accept=".xlsx,.xls"></label><label class="gdc-upload">Selección del mes anterior <input id="gdcPriorFile" type="file" accept=".xlsx,.xls"></label><label id="giciImport" class="gdc-upload" hidden>Importar comité GICI <input id="giciPriorFile" type="file" accept=".xlsx,.xls"></label><select id="gdcModels" aria-label="Cartera modelo"></select><button type="button" id="gdcExport"><i class="fa-solid fa-file-excel" aria-hidden="true"></i> Exportar Excel mensual</button><button type="button" id="gdcReport"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> Generar informe</button><button type="button" id="gdcPdf"><i class="fa-solid fa-file-pdf" aria-hidden="true"></i> Descargar PDF</button></div><p id="gdcSource" class="workspace-context"></p><div id="gdcControls"><div class="gdc-risk-controls"><label class="workspace-context">Limite de tracking error anual (%) <input id="gdcMaxTe" type="number" min="0" step="0.1" placeholder="Sin definir"></label><label class="workspace-context"><input id="gdcComparable" type="checkbox"> Confirmo misma divisa y series comparables (distribuciones/ajustes)</label></div><p id="gdcStatus" class="workspace-status" role="status"></p><div id="gdcWeightChart" class="gdc-weight-chart"></div><div class="proposal-chart-scroll"><table class="wide-report-table gdc-selection-table"><thead><tr><th>Categoria y mapeo</th><th>Peso</th><th>Posiciones actuales</th><th>Selección de fondos</th><th>Propuesta</th><th>Peers</th></tr></thead><tbody id="gdcBody"></tbody></table></div></div><div id="gdcReportPreview"></div>`;
+        panel.innerHTML=`<div class="workspace-heading"><div><h3>Cartera modelo GDC</h3></div><div class="gdc-mode-tabs" role="group" aria-label="Tipo de cartera modelo"><button type="button" data-gdc-mode="GDC">Cartera modelo GDC</button><button type="button" data-gdc-mode="GICI">Cartera modelo GICI</button></div></div><div class="workspace-tools"><label class="gdc-upload">Importar Excel base <input id="gdcFile" type="file" accept=".xlsx,.xls"></label><label class="gdc-upload">Selección del mes anterior <input id="gdcPriorFile" type="file" accept=".xlsx,.xls"></label><label id="giciImport" class="gdc-upload" hidden>Importar comité GICI <input id="giciPriorFile" type="file" accept=".xlsx,.xls"></label><select id="gdcModels" aria-label="Cartera modelo"></select><button type="button" id="gdcExport"><i class="fa-solid fa-file-excel" aria-hidden="true"></i> Exportar Excel mensual</button><button type="button" id="gdcReport"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> Generar informe</button><button type="button" id="gdcPdf"><i class="fa-solid fa-file-pdf" aria-hidden="true"></i> Descargar PDF</button></div><p id="gdcSource" class="workspace-context"></p><div id="gdcControls"><div class="gdc-risk-controls"><label class="workspace-context">Limite de tracking error anual (%) <input id="gdcMaxTe" type="number" min="0" step="0.1" placeholder="Sin definir"></label><label class="workspace-context"><input id="gdcComparable" type="checkbox"> Confirmo misma divisa y series comparables (distribuciones/ajustes)</label></div><p id="gdcStatus" class="workspace-status" role="status"></p><div id="gdcWeightChart" class="gdc-weight-chart"></div><div class="proposal-chart-scroll"><table class="wide-report-table gdc-selection-table"><thead><tr><th>Categoria y mapeo</th><th>Peso</th><th>Posiciones actuales</th><th>Selección de fondos, racional y pesos</th><th>Propuesta</th><th>Peers</th></tr></thead><tbody id="gdcBody"></tbody></table></div></div><div id="gdcReportPreview"></div>`;
         panel.querySelector('.gdc-risk-controls').remove();
         panel.querySelector('#gdcSource').insertAdjacentHTML('afterend','<p id="gdcTransferStatus" class="workspace-status" role="status" hidden></p>');
         panel.querySelector('#gdcReport').innerHTML='<i class="fa-solid fa-file-lines" aria-hidden="true"></i> Informe perfil';
@@ -846,12 +947,12 @@ const GdcModel=(()=>{
         panel.querySelector('.gdc-band-axis').insertAdjacentHTML('afterend','<p class="workspace-context">Al aplicar, se ajustan proporcionalmente las categorías RV y RF con peso positivo; las de 0% no se activan y Otros conserva su peso. El benchmark y los demás perfiles no cambian. Si el objetivo no es alcanzable con las categorías activas, se avisa sin modificar los pesos.</p>');
         const sticky=document.createElement('div'),allocationSticky=document.createElement('div');sticky.className='gdc-sticky';allocationSticky.className='gdc-allocation-sticky';panel.querySelector('.workspace-heading').after(sticky);sticky.append(panel.querySelector('.workspace-tools'),allocationSticky);for(const selector of ['.gdc-allocation-controls','#gdcAllocationSummary','.gdc-band-editor','.gdc-band-axis'])allocationSticky.append(panel.querySelector(selector));
         panel.querySelector('#gdcWeightChart').insertAdjacentHTML('afterend','<div id="gdcDeviationChart" class="gdc-weight-chart"></div>');
-        panel.querySelector('.gdc-selection-table').closest('.proposal-chart-scroll').insertAdjacentHTML('afterend','<h4 class="gdc-overview-title">Resumen de perfiles</h4><div id="gdcProfileOverviewChart" class="gdc-overview-chart"></div><div id="gdcCategoryOverviewChart" class="gdc-overview-chart"></div>');
+        panel.querySelector('.gdc-selection-table').closest('.proposal-chart-scroll').insertAdjacentHTML('afterend','<section id="gdcPositionChanges" hidden><h4 class="gdc-overview-title">Cartera del perfil · antes y después</h4><p class="workspace-context">Antes usa los pesos de partida de las categorías y sus posiciones actuales. Después usa los pesos editados y la selección efectiva, incluidas las posiciones que se mantienen. El peso de cada fondo es su reparto dentro de la categoría multiplicado por el peso de esa categoría.</p><div class="gdc-position-comparison"><div><div id="gdcCategoryChanges"></div></div><div><div id="gdcFundChanges"></div></div></div></section><h4 class="gdc-overview-title">Resumen de perfiles</h4><div id="gdcProfileOverviewChart" class="gdc-overview-chart"></div><div id="gdcCategoryOverviewChart" class="gdc-overview-chart"></div>');
         panel.querySelector('#gdcCategoryOverviewChart').insertAdjacentHTML('afterend','<section id="gdcExpected" class="gdc-estimates"></section><section id="gdcRf" class="gdc-estimates"></section>');
         panel.querySelector('#gdcCategoryOverviewChart').insertAdjacentHTML('afterend','<section class="gdc-benchmark-risk"><h4 class="gdc-overview-title">Riesgo histórico de los benchmarks</h4><p id="gdcBenchmarkDrawdownNote" class="workspace-context"></p><div class="gdc-benchmark-risk-grid"><div id="gdcBenchmarkRecoveryChart"></div><div id="gdcBenchmarkDrawdownChart"></div></div></section>');
         panel.querySelector('#gdcBenchmarkDrawdownChart').insertAdjacentHTML('afterend','<div class="gdc-benchmark-rolling"><label>Plazo rolling <select id="gdcBenchmarkRollingYears" aria-label="Plazo de rentabilidad rolling"></select></label><p id="gdcBenchmarkRollingNote" class="workspace-context"></p><div id="gdcBenchmarkRollingChart"></div></div>');
         panel.querySelector('.gdc-selection-table thead tr').innerHTML='<th>Categoría genérica y mapeo</th><th>Índice Morningstar</th><th>Benchmark fijo</th><th>Peso cartera</th><th>Posiciones actuales</th><th>Selección de fondos</th><th>Propuesta</th><th>Peers</th>';
-        panel.querySelector('.gdc-selection-table').closest('.proposal-chart-scroll').insertAdjacentHTML('beforebegin','<p class="workspace-context">Las casillas comparten solo los ISIN. Cada perfil conserva sus propios repartos y pesos de cartera; los fondos nuevos reciben inicialmente un reparto igualitario de referencia. Al editar un peso de categoría, las demás se ajustan proporcionalmente al 100%. La calidad puede usar la mejor clase equivalente; el TER es siempre del ISIN contratado. Si eliges un candidato marcado «Revisar», confirma su equivalencia. El score de otra clase es orientativo: no se recalcula por la diferencia de costes.</p>');
+        panel.querySelector('.gdc-selection-table').closest('.proposal-chart-scroll').insertAdjacentHTML('beforebegin','<p class="workspace-context">Las casillas comparten solo los ISIN. Cada perfil conserva su reparto. Para guardar un fondo en seguimiento, deja su peso al 0 %. Los informes incluyen las posiciones con peso positivo. Al editar un peso de categoría, las demás se ajustan proporcionalmente al 100%. La calidad puede usar la mejor clase equivalente; el TER es siempre del ISIN contratado. Si eliges un candidato marcado «Revisar», confirma su equivalencia. El score de otra clase es orientativo: no se recalcula por la diferencia de costes.</p>');
         panel.querySelector('#gdcRf').insertAdjacentHTML('afterend','<section class="gdc-history"><h4 class="gdc-overview-title">Comparativa de fondos frente a índices</h4><div class="workspace-tools"><button type="button" id="gdcHistoryRun">Comparar fondos</button><select id="gdcHistorySelect" aria-label="Fondo para visualizar"></select><button type="button" id="gdcHistoryPdf">Descargar informe PDF</button><button type="button" id="gdcHistoryExcel">Exportar histórico Excel</button></div><p id="gdcHistoryStatus" class="workspace-status" role="status"></p><div id="gdcHistoryTable" class="proposal-chart-scroll"></div><div id="gdcHistoryCharts"></div></section>');
         panel.querySelector('#gdcHistoryRun').addEventListener('click',()=>{try{runHistory();}catch(error){panel.querySelector('#gdcHistoryStatus').textContent=error.message;}});
         panel.querySelector('#gdcHistoryTable').addEventListener('change',event=>{const input=event.target.closest('[data-gdc-history-name]');if(!input)return;const isin=normalizeIsin(input.dataset.gdcHistoryName),name=input.value.trim();if(name)state.fundNames[isin]=name;else delete state.fundNames[isin];invalidateReport();setTimeout(runHistory,0);});
@@ -879,7 +980,7 @@ const GdcModel=(()=>{
         panel.querySelector('#gdcBandTarget').addEventListener('change',applyBand);
         panel.querySelector('#gdcBandNumber').addEventListener('change',()=>{if(panel.querySelector('#gdcBandNumber').value!=='')applyBand();});
         panel.querySelector('#gdcBenchmarkRollingYears').addEventListener('change',event=>{rollingYears=Number(event.target.value);renderedRolling='';renderBenchmarkRolling();});
-        panel.querySelector('#gdcExport').addEventListener('click',()=>{try{exportExcel();}catch(error){panel.querySelector('#gdcStatus').textContent=error.message;}});
+        panel.querySelector('#gdcExport').addEventListener('click',()=>{try{commitPendingEditor();exportExcel();}catch(error){panel.querySelector('#gdcStatus').textContent=error.message;}});
         if(window.APP_CONFIDENTIAL){
             panel.querySelector('#gdcExport').textContent='Descargar copia Excel mensual';
             panel.querySelector('#gdcRf').insertAdjacentHTML('beforebegin','<div class="workspace-tools"><button type="button" id="gdcSaveRfSource">Guardar cambios RF en BBDD</button><small>Guarda YTM y duración en la base compartida del Excel de categorización. La actualización del comité guarda su propia copia de estos parámetros.</small></div>');
@@ -893,12 +994,13 @@ const GdcModel=(()=>{
         panel.querySelector('#gdcCommitteeReport').addEventListener('click',()=>{try{committeeReport();}catch(error){panel.querySelector('#gdcStatus').textContent=error.message;}});
         panel.querySelector('#gdcCommitteePdf').addEventListener('click',async()=>{try{if(!state.committeeReportHtml)committeeReport();await ReportDesign.downloadPdf(state.committeeReportHtml,`${modePrefix()}_comite_${state.committeeDate}.pdf`);}catch(error){panel.querySelector('#gdcStatus').textContent=error.message;}});
         panel.addEventListener('focusin',event=>{if(event.target.dataset.gdcUniverse!==undefined)populateUniverse(event.target,event.target.previousElementSibling?.value||'');});
-        panel.addEventListener('input',event=>{if(event.target.matches('input,textarea,select')&&!event.target.matches('[data-gdc-universe-search]')){event.target.dataset.gdcDirty='true';event.target.setCustomValidity('');}const search=event.target.closest('[data-gdc-universe-search]');if(search){const select=search.nextElementSibling;if(select?.dataset.gdcUniverse!==undefined)populateUniverse(select,search.value);}});
+        panel.addEventListener('input',event=>{if(event.target.dataset.gdcRationale!==undefined){editRationale(event.target);return;}if(event.target.dataset.gdcWeight!==undefined)previewFinalWeights(event.target);if(event.target.matches('input,textarea,select')&&!event.target.matches('[data-gdc-universe-search]')){event.target.dataset.gdcDirty='true';event.target.setCustomValidity('');}const search=event.target.closest('[data-gdc-universe-search]');if(search){const select=search.nextElementSibling;if(select?.dataset.gdcUniverse!==undefined)populateUniverse(select,search.value);}});
         panel.addEventListener('change',event=>{
             const el=event.target,slot=el.dataset.gdcSelect??el.dataset.gdcUniverse??el.dataset.gdcWeight;
             if(!el.isConnected)return;
             if(el.matches('input,textarea,select')){if(!el.checkValidity()){el.reportValidity();return;}delete el.dataset.gdcDirty;}
             if(slot!==undefined){const [index,position]=slot.split(':').map(Number);if(el.dataset.gdcWeight!==undefined)positionWeight(index,position,el.value);else if(el.dataset.gdcUniverse===undefined||el.value)select(index,el.value,position);}
+            else if(el.dataset.gdcRationale!==undefined)editRationale(el);
             else if(el.dataset.gdcScoreClass!==undefined){const isin=el.dataset.gdcScoreClass;if(el.value)state.scoreClassByIsin[isin]=el.value;else delete state.scoreClassByIsin[isin];invalidateReport();render();}
             else if(el.id==='gdcRiskFree'){const value=Number(String(el.value).replace(',','.'));if(Number.isFinite(value)){state.riskFreePct=value;invalidateReport();renderExpected();}}
             else if(el.dataset.gdcExpectedReturn!==undefined||el.dataset.gdcExpectedRisk!==undefined){const ticker=el.dataset.gdcExpectedReturn??el.dataset.gdcExpectedRisk;const key=el.dataset.gdcExpectedReturn!==undefined?'returnPct':'riskPct',value=el.value===''?null:Number(String(el.value).replace(',','.'));if(value!==null&&(!Number.isFinite(value)||key==='riskPct'&&value<0)){panel.querySelector('#gdcStatus').textContent='Introduce un supuesto numérico válido.';return;}state.expected[ticker]={...state.expected[ticker],[key]:value};invalidateReport();renderExpected();}
@@ -913,7 +1015,7 @@ const GdcModel=(()=>{
             else if(el.dataset.gdcPortfolioWeight!==undefined)portfolioWeight(Number(el.dataset.gdcPortfolioWeight),el.value);
             else if(el.dataset.gdcAssetType!==undefined){model().rows[Number(el.dataset.gdcAssetType)].assetType=el.value;invalidateReport();render();}
         });
-        panel.addEventListener('click',event=>{const button=event.target.closest('button');if(!button)return;if(button.dataset.gdcAdd!==undefined)addPosition(Number(button.dataset.gdcAdd));else if(button.dataset.gdcRemove!==undefined){const [index,slot]=button.dataset.gdcRemove.split(':').map(Number);removePosition(index,slot);}});
+        panel.addEventListener('click',event=>{const button=event.target.closest('button');if(!button)return;if(button.dataset.gdcAdd!==undefined)addPosition(Number(button.dataset.gdcAdd));else if(button.dataset.gdcRemove!==undefined){const [index,slot]=button.dataset.gdcRemove.split(':').map(Number);removePosition(index,slot,'proposal');}else if(button.dataset.gdcRemoveCurrent!==undefined){const [index,slot]=button.dataset.gdcRemoveCurrent.split(':').map(Number);removePosition(index,slot,'current');}});
         render();
     }
     return {init,loadWorkbook,loadPriorWorkbook,exportExcel,plotForecast,forecastPoints,render,select,current,scoredFund,switchMode,committeeReportHtml,fundCount,rfProfile,benchmarkTickers,setRfMetric,mergeRfMetrics,renderSaveStatus,commitPendingEditor,sourceSignature,aggregateTransferScopes,previewAggregateTransfer,applyAggregateTransfer,state};
