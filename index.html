@@ -1364,6 +1364,7 @@
                             <legend class="text-xs font-bold text-slate-500 mb-1">Comparables de la categoría del fondo origen</legend>
                             <label class="inline-flex items-center gap-2"><input type="checkbox" id="fundUniverseCompareApproved" onchange="renderFundUniverseMetricComparison()"> <span style="color:#0f766e">●</span> Añadir fondos aprobados</label>
                             <label class="inline-flex items-center gap-2"><input type="checkbox" id="fundUniverseCompareHeld" onchange="renderFundUniverseMetricComparison()"> <span style="color:#92400e">●</span> Añadir fondos en cartera</label>
+                            <label class="inline-flex items-center gap-2"><input type="checkbox" id="fundUniverseCompareShowProposed" checked onchange="renderFundUniverseMetricComparison()"> Mostrar fondo propuesto</label>
                             <span id="fundUniverseCompareGroupStatus" class="text-xs text-slate-600" role="status"></span>
                         </fieldset>
                         <datalist id="fundUniverseCompareFundList"></datalist><div id="fundUniverseCompareChips" class="flex flex-wrap gap-2 mb-4"></div>
@@ -3251,6 +3252,10 @@
                 return fundUniverseState?.isinIndex?.get(fundUniverseCompareState.proposedIsin || '') || null;
             }
 
+            function fundUniverseCompareShowsProposed() {
+                return document.getElementById('fundUniverseCompareShowProposed')?.checked !== false;
+            }
+
             const fundUniverseGroupStyles = {
                 approved:{label:'Aprobados',color:'#0f766e',symbol:'triangle-up'},
                 held:{label:'En cartera',color:'#92400e',symbol:'square'},
@@ -3302,12 +3307,16 @@
                 const proposed = fundUniverseCompareSelectedProposed();
                 const comparisons = (selection||fundUniverseComparableSelection(origin,proposed)).entries;
                 const options = [];
-                if (proposed) options.push({ value: 'proposed', label: `Propuesto · ${proposed.isin}` });
+                const showProposed = Boolean(proposed && fundUniverseCompareShowsProposed());
+                if (showProposed) options.push({ value: 'proposed', label: `Propuesto · ${proposed.isin}` });
                 if (origin) options.push({ value: 'origin', label: `Origen · ${origin.isin}` });
                 comparisons.forEach(({record,label}) => options.push({ value: `comparison:${record.isin}`, label: `${label} · ${record.isin}` }));
                 const valid = options.some(o => o.value === fundUniverseCompareState.compareAgainst);
-                if (!valid) fundUniverseCompareState.compareAgainst = proposed ? 'proposed' : (origin ? 'origin' : '');
-                select.innerHTML = options.length ? options.map(o => `<option value="${escapeHtml(o.value)}" ${o.value === fundUniverseCompareState.compareAgainst ? 'selected' : ''}>${escapeHtml(o.label)}</option>`).join('') : '<option value="">Selecciona fondos</option>';
+                const fallback = showProposed ? 'proposed' : (origin ? 'origin' : '');
+                const temporary = proposed && !showProposed && fundUniverseCompareState.compareAgainst === 'proposed';
+                if (!valid && !temporary) fundUniverseCompareState.compareAgainst = fallback;
+                const current = valid ? fundUniverseCompareState.compareAgainst : fallback;
+                select.innerHTML = options.length ? options.map(o => `<option value="${escapeHtml(o.value)}" ${o.value === current ? 'selected' : ''}>${escapeHtml(o.label)}</option>`).join('') : '<option value="">Selecciona fondos</option>';
             }
 
             function setFundUniverseCompareBenchmark(value) {
@@ -3317,7 +3326,7 @@
 
             function fundUniverseCompareBenchmarkRecord(origin, comparisons, proposed) {
                 const key = fundUniverseCompareState.compareAgainst || 'proposed';
-                if (key === 'proposed') return proposed || null;
+                if (key === 'proposed') return proposed || origin || null;
                 if (key === 'origin') return origin || null;
                 if (key.startsWith('comparison:')) return comparisons.find(r => r.isin === key.split(':')[1]) || null;
                 return proposed || origin || null;
@@ -3369,11 +3378,12 @@
                 populateFundUniverseCompareControls();
                 const status = document.getElementById('fundUniverseCompareStatus'), head = document.getElementById('fundUniverseCompareHead'), body = document.getElementById('fundUniverseCompareBody'), chart = document.getElementById('fundUniverseCompareChart');
                 const origin = resolveFundUniverseInput(document.getElementById('fundUniverseCompareOriginInput')?.value);
-                const proposed = fundUniverseCompareSelectedProposed();
-                const selection=fundUniverseComparableSelection(origin,proposed);
+                const selectedProposed = fundUniverseCompareSelectedProposed();
+                const proposed = fundUniverseCompareShowsProposed() ? selectedProposed : null;
+                const selection=fundUniverseComparableSelection(origin,selectedProposed);
                 const groupStatus=document.getElementById('fundUniverseCompareGroupStatus');
                 if(groupStatus)groupStatus.textContent=selection.notes.join(' · ');
-                UniverseComparisonCharts.render(origin,selection.entries,proposed);
+                UniverseComparisonCharts.render(origin,selection.entries,selectedProposed);
                 if (!fundUniverseState?.records?.length) { if (status) status.textContent = 'Carga primero el universo/ranking interno desde Scoring de Cartera.'; if (chart) chart.innerHTML = '<div class="text-sm text-slate-400 text-center py-16">Sin universo cargado.</div>'; if (head) head.innerHTML = ''; if (body) body.innerHTML = ''; return; }
                 if (!origin) { if (status) status.textContent = 'Selecciona un fondo origen para comparar contra su categoria.'; if (chart) chart.innerHTML = '<div class="text-sm text-slate-400 text-center py-16">Selecciona un fondo origen.</div>'; if (head) head.innerHTML = ''; if (body) body.innerHTML = ''; return; }
                 const filters = fundUniverseCompareFilters();
@@ -3398,10 +3408,10 @@
                     const outOfCategory = proposed && origin.category && normalizeHeaderLabel(proposed.category || '') !== normalizeHeaderLabel(origin.category || '');
                     status.textContent = `${originMatchesFilters ? '' : 'Aviso: el fondo origen no cumple los filtros activos. '}${outOfCategory ? 'Aviso: el fondo propuesto seleccionado pertenece a otra categoria. ' : ''}Categoria origen: ${origin.category || 'Sin categoria'}. ${activeFilters ? `Filtros: ${activeFilters}. ` : ''}Universo compatible: ${compatibleCount} fondos. Comparativa contra: ${benchmark?.isin || '-'}.`;
                 }
-                renderFundUniverseMetricScatter(origin, selection.entries, proposed);
+                renderFundUniverseMetricScatter(origin, selection.entries, proposed, proposed ? '' : selectedProposed?.isin);
             }
 
-            function renderFundUniverseMetricScatter(origin, comparisons, proposed) {
+            function renderFundUniverseMetricScatter(origin, comparisons, proposed, hiddenProposedIsin) {
                 const el = document.getElementById('fundUniverseCompareChart');
                 if (!el || !window.Plotly || !origin) return;
                 const xKey = document.getElementById('fundUniverseCompareXAxis')?.value || 'ret3';
@@ -3421,6 +3431,7 @@
                 const avg = key => getMean((categoryRecords.length?categoryRecords:highlighted).map(r => r[key]));
                 const selected = [{record:origin,label:'Origen'},...comparisons.filter(item=>!item.group),...(proposed?[{record:proposed,label:'Propuesto'}]:[])];
                 const selectedIsins=new Set(highlighted.map(record=>record.isin));
+                if(hiddenProposedIsin)selectedIsins.add(hiddenProposedIsin);
                 const background=categoryRecords.filter(record=>!selectedIsins.has(record.isin));
                 const traces = [];
                 if(background.length)traces.push({ x: background.map(r => r[xKey]), y: background.map(r => r[yKey]), mode: 'markers', type: 'scatter', name: 'Universo categoría', text: background.map(r => escapeHtml(r.name) + '<br>' + escapeHtml(r.isin)), marker: { size: background.map(sizeFor), color: '#cbd5e1', opacity: 0.35, line: { color: '#94a3b8', width: 0.3 } }, hovertemplate: '<b>%{text}</b><br>X: %{x:.2f}<br>Y: %{y:.2f}<extra></extra>' });

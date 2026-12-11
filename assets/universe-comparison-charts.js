@@ -26,7 +26,7 @@ const UniverseComparisonCharts=(()=>{
   if(!origin){empty('Selecciona un fondo origen en la comparativa.');return;}
   proposed=proposed===undefined?fundUniverseCompareSelectedProposed():proposed;
   comparisons ||= fundUniverseComparableSelection(origin,proposed).entries;
-  const selected=[{record:origin,role:'Origen'},...comparisons.map(item=>({...item,role:item.label})),...(proposed?[{record:proposed,role:'Propuesto'}]:[])];
+  const selected=[{record:origin,role:'Origen'},...comparisons.map(item=>({...item,role:item.label})),...(proposed&&fundUniverseCompareShowsProposed()?[{record:proposed,role:'Propuesto'}]:[])];
   const filters=fundUniverseCompareFilters(),cats=compareFilterValues(filters.category);
   const options=[...new Set((cats.length?cats:[origin.category]).filter(Boolean))];
   const context=origin.isin+'|'+options.join('|');if(categoryContext!==context||!options.includes(category)){category=options.includes(origin.category)?origin.category:options[0]||'';categoryContext=context;}
@@ -35,7 +35,7 @@ const UniverseComparisonCharts=(()=>{
   const peers=category?(fundUniverseState.records||[]).filter(record=>fundRecordMatchesCompareFilters(record,{category,manager:filters.manager})&&(!currency||String(record.currency||'').trim().toUpperCase()===currency)):[];
   const family=core.families[host.querySelector('#universeExtraMetric').value]||core.families.ret;
   const keys=family.keys,labels=keys.map(key=>/\d+$/.test(key)?key.match(/\d+$/)[0]+(key.endsWith('1')?' año':' años'):'Último dato');
-  const ranges=core.ranges(peers,keys,selected.map(item=>item.record.isin));
+  const ranges=core.ranges(peers,keys,[...selected.map(item=>item.record.isin),...(proposed?[proposed.isin]:[])]);
   const fullName=item=>`${item.role} · ${item.record.name} · ${item.record.isin}`;
   const traceStyle=(item,i)=>({
    name:esc(fullName(item)),
