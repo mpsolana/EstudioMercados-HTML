@@ -214,6 +214,7 @@
     <!-- Top-Level Navigation -->
     <div class="bg-slate-800 shadow-md sticky top-[64px] z-40">
         <div class="container mx-auto flex overflow-x-auto scrollbar-hide">
+            <button onclick="switchSection('carga')" id="section-btn-carga" class="top-nav-btn"><i class="fa-solid fa-database mr-2" aria-hidden="true"></i>Carga Datos</button>
             <button onclick="switchSection('panel')" id="section-btn-panel" class="top-nav-btn active"><i class="fa-solid fa-table-columns mr-2"></i>Panel de control</button>
                         <button onclick="switchSection('mercados')" id="section-btn-mercados" class="top-nav-btn">
                 <i class="fa-solid fa-globe mr-2"></i>Mercados
@@ -236,6 +237,14 @@
         </div>
     </div>
 
+    <div id="section-carga" class="app-section">
+        <div class="container mx-auto p-4 lg:p-6">
+            <div id="sharedDataMount"></div>
+            <div class="portfolio-workspace bg-white p-4 lg:p-6">
+                <section id="workspaceData" class="workspace-panel" aria-label="Archivos de análisis"></section>
+            </div>
+        </div>
+    </div>
     <div id="section-panel" class="app-section active"><div class="container mx-auto p-4 lg:p-6" id="overviewPanel"></div></div>
 
     <!-- ==================== SECTION: MERCADOS ==================== -->

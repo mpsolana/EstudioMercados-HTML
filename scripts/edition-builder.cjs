@@ -22,8 +22,8 @@ function build(edition){
   append(head,'<script>window.APP_PUBLIC_MARKETS=true;</script>');
   const anchor=find(doc,'marketsContent').childNodes.find(n=>n.tagName==='div');append(anchor,'<p id="marketLoadingStatus" role="status" aria-live="polite"></p>');
  }
- const allowed=local?['panel','individual','cartera','ayuda']:['mercados','valoraciones','macro','individual','cartera'];
- for(const name of ['panel','individual','cartera','ayuda','mercados','valoraciones','macro'])if(!allowed.includes(name)){remove(find(doc,'section-'+name));remove(find(doc,'section-btn-'+name));}
+ const allowed=local?['carga','panel','individual','cartera','ayuda']:['mercados','valoraciones','macro','individual','cartera'];
+ for(const name of ['carga','panel','individual','cartera','ayuda','mercados','valoraciones','macro'])if(!allowed.includes(name)){remove(find(doc,'section-'+name));remove(find(doc,'section-btn-'+name));}
  // No hidden private sections or dormant private import inputs in the web artifact.
  if(!local)walk(doc,n=>{if(n.tagName==='input'&&attr(n,'type')==='file')remove(n);});
  else {
@@ -31,10 +31,10 @@ function build(edition){
   remove(find(doc,'individualDrawdownCompare')?.parentNode);
   walk(doc,n=>{if(n.tagName==='button'&&attr(n,'onclick')?.includes('loadAssetAllocationFromMarkets('))remove(n);});
   const ticker=find(doc,'tickerInput'),group=ticker.parentNode.parentNode;group.childNodes=[];
-  append(group,'<label class="block text-xs font-bold text-gray-500 uppercase mb-1" for="gpExcelAsset">Activo del Maestro Excel</label><input id="gpExcelSearch" type="search" class="w-full p-2 border rounded text-sm mb-2" placeholder="Filtrar por nombre o ISIN"><select id="gpExcelAsset" class="w-full p-2 border rounded text-sm"><option value="">Carga el Maestro Excel en Carga de datos</option></select><input id="tickerInput" type="hidden" value="">');
+  append(group,'<label class="block text-xs font-bold text-gray-500 uppercase mb-1" for="gpExcelAsset">Activo del Maestro Excel</label><input id="gpExcelSearch" type="search" class="w-full p-2 border rounded text-sm mb-2" placeholder="Filtrar por nombre o ISIN"><select id="gpExcelAsset" class="w-full p-2 border rounded text-sm"><option value="">Carga el Maestro Excel en Carga Datos</option></select><input id="tickerInput" type="hidden" value="">');
   const dictionary=find(doc,'tickerSearch')?.parentNode?.parentNode;if(dictionary)remove(dictionary);
   const help=find(doc,'section-ayuda'),education=find(doc,'financialEducation');if(education)remove(education);
-  if(help){help.childNodes=[];append(help,'<div class="container mx-auto p-6"><section class="bg-white p-6"><h2 class="text-xl font-bold">GP APP · guía de uso</h2><ol class="list-decimal pl-5 space-y-3 mt-4"><li>Vincula las BBDD y Control DNI en Panel de control, revisa los archivos y carga la selección.</li><li>Carga el Maestro Excel con pesos e históricos. En Análisis Individual, selecciona el activo del Maestro y el periodo.</li><li>Configura y calcula el análisis de cartera, optimizador o sensibilidad con los datos del Excel. Completa los tipos de cambio necesarios en el panel.</li><li>Guarda las ediciones con los botones de cada sección y comprueba la confirmación. OneDrive sincroniza después el archivo corporativo.</li></ol><p class="mt-4">Después de cargar un Excel actualizado, vuelve a calcular los resultados afectados.</p></section></div>');if(education){help.childNodes.push(education);education.parentNode=help;}}
+  if(help){help.childNodes=[];append(help,'<div class="container mx-auto p-6"><section class="bg-white p-6"><h2 class="text-xl font-bold">GP APP · guía de uso</h2><ol class="list-decimal pl-5 space-y-3 mt-4"><li>Vincula las BBDD y Control DNI en Carga Datos, revisa los archivos y carga la selección.</li><li>Carga el Maestro Excel con pesos e históricos. En Análisis Individual, selecciona el activo del Maestro y el periodo.</li><li>Configura y calcula el análisis de cartera, optimizador o sensibilidad con los datos del Excel. Completa los tipos de cambio necesarios en el panel.</li><li>Guarda las ediciones con los botones de cada sección y comprueba la confirmación. OneDrive sincroniza después el archivo corporativo.</li></ol><p class="mt-4">Después de cargar un Excel actualizado, vuelve a calcular los resultados afectados.</p></section></div>');if(education){help.childNodes.push(education);education.parentNode=help;}}
  }
  walk(doc,node=>{
   const url=attr(node,'src')||attr(node,'href');if(!url?.startsWith('assets/'))return;const file=url.slice(7);

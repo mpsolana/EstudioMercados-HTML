@@ -34,12 +34,14 @@ const assert=require('node:assert/strict'),path=require('node:path'),{pathToFile
   });
   assert.ok(Math.abs(saved.ytm-.041)<1e-12);delete saved.ytm;
   assert.deepEqual(saved,{duration:4.25,format:'0.00%',styles:true,notes:true,custom:true,other:'Conservar',formula:'1+1'});
-  await page.getByRole('button',{name:'Activos en cartera',exact:true}).click();
-  await page.getByRole('textbox',{name:'Ticker Yahoo de ES0000000001',exact:true}).fill('NEW.TEST');await page.getByRole('textbox',{name:'Ticker Yahoo de ES0000000001',exact:true}).press('Tab');
-  await page.getByRole('button',{name:'Guardar cambios',exact:true}).click();await page.waitForFunction(()=>memoryFiles.categories.writes===2&&!SharedData.state.busy);
+  // The local edition hides Yahoo controls but preserves the catalog workbook.
+  await page.evaluate(async()=>{
+   OverviewPanel.state.yahooTickers.set('ES0000000001','NEW.TEST');
+   await SharedData.saveCategoryView('yahoo');
+  });
+  assert.equal(await page.evaluate(()=>memoryFiles.categories.writes),2);
   assert.deepEqual(await page.evaluate(()=>{const book=XLSX.read(memoryFiles.categories.bytes(),{type:'array'});return [book.Sheets['Yahoo tickers'].C2.v,book.Sheets['Yahoo tickers'].D2.v];}),['NEW.TEST','Conservar']);
-  await page.getByRole('button',{name:'Guardar cambios',exact:true}).click();
-  await page.waitForFunction(()=>!SharedData.state.busy&&OverviewPanel.state.sourceSaveStatus?.includes('No hay cambios'));
+  assert.match(await page.evaluate(()=>SharedData.saveCategoryView('yahoo')),/No hay cambios/);
   assert.equal(await page.evaluate(()=>memoryFiles.categories.writes),2);
   await page.getByRole('button',{name:'Clasificación',exact:true}).click();
   await page.locator('.overview-map-form [name=generic]').fill('RF GLOBAL');
@@ -52,6 +54,7 @@ const assert=require('node:assert/strict'),path=require('node:path'),{pathToFile
   await page.evaluate(()=>memoryFiles.categories.externalChange());await page.getByRole('button',{name:'Guardar cambios',exact:true}).click();
   await page.waitForFunction(()=>!SharedData.state.busy&&OverviewPanel.state.sourceSaveStatus?.includes('ha cambiado'));
   assert.equal(await page.evaluate(()=>memoryFiles.categories.writes),3);
+  await page.locator('#section-btn-carga').click();
   // Same-version sources are skipped; a Control DNI update never touches other roles.
   await page.evaluate(async()=>{
    const header=Array(65).fill(null);header[2]='CUENTA (Inversis)';header[49]='PERFIL GESTION ID';const row=Array(65).fill(null);row[1]='Cliente de prueba';row[2]='ACCT1';row[49]='PRUDENTE';

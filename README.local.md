@@ -11,7 +11,7 @@ Si necesitas visualizar el catálogo en GP APP Mercados, carga Categorización y
 ## Primera carga
 
 1. Comprueba en OneDrive que tus carpetas corporativas han terminado de sincronizar. Marca las fuentes necesarias como disponibles en el dispositivo si utilizáis archivos solo en línea.
-2. En Panel de control, pulsa **Vincular BBDD**, entra directamente en `SL_SLAM_DPTO_GDC - General/Comités/BBDD` y confirma **Seleccionar carpeta** en el selector de Chrome. Seleccionar su carpeta superior no incorpora los Excel de las subcarpetas.
+2. En **Carga Datos**, pulsa **Vincular BBDD**, entra directamente en `SL_SLAM_DPTO_GDC - General/Comités/BBDD` y confirma **Seleccionar carpeta** en el selector de Chrome. Seleccionar su carpeta superior no incorpora los Excel de las subcarpetas.
 3. Pulsa **Vincular Control DNI** y selecciona `SL_SLAM_DPTO_GDC - General/Dia Dia GDC & Gestión Pasiva/Dia Dia`.
 4. Revisa los candidatos. Elige el Maestro que corresponda: puede haber varias plantillas válidas. Confirma que sus históricos están expresados en EUR únicamente si lo has verificado.
 5. Pulsa **Cargar selección**. Revisa las fechas de valoración y los tipos de cambio pendientes en el panel.

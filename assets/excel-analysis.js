@@ -23,7 +23,7 @@ const ExcelAnalysis=(()=>{
  function refresh(){
   const select=document.getElementById('gpExcelAsset');if(!select)return;
   const previous=select.value,query=document.getElementById('gpExcelSearch').value.toLocaleLowerCase('es'),items=[...sources()].filter(([id,item])=>(id+' '+item.label).toLocaleLowerCase('es').includes(query));
-  select.replaceChildren(new Option(items.length?'Selecciona un activo':'Carga el Maestro Excel en Carga de datos',''));
+  select.replaceChildren(new Option(items.length?'Selecciona un activo':'Carga el Maestro Excel en Carga Datos',''));
   for(const [id,item] of items)select.add(new Option(item.label===id?id:`${item.label} · ${id}`,id));
   if(items.some(([id])=>id===previous))select.value=previous;
   else{document.getElementById('tickerInput').value='';select.value='';}

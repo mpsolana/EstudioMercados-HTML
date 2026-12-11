@@ -347,8 +347,8 @@ const SharedData=(()=>{
   return save(mode.toLowerCase(),book,specs);
  }
  function init(){
-  const root=document.getElementById('overviewPanel');if(!root)return;
-  host=document.createElement('section');host.id='sharedDataPanel';host.className='shared-data';root.before(host);render();
+  const root=document.getElementById('sharedDataMount');if(!root)return;
+  host=document.createElement('section');host.id='sharedDataPanel';host.className='shared-data';root.append(host);render();
   host.addEventListener('click',event=>{const button=event.target.closest('button');if(!button||state.busy)return;if(button.dataset.pick)pick(button.dataset.pick);if(button.dataset.action==='manual-folder'&&manualSource)pickManual(manualSource);if(button.dataset.action==='refresh')refresh();if(button.dataset.action==='load')load();if(button.dataset.action==='load-control')load('control');if(button.dataset.action==='files')host.querySelector('#sharedFiles').click();if(button.dataset.action==='export-catalog'){try{OverviewPanel.exportMarketCatalog();announce('Catálogo de mercados exportado: solo ISIN, nombres, categorías y tickers.');}catch(error){announce(error.message);}}});
   host.addEventListener('change',event=>{
    if(event.target.id==='sharedMasterEur'){state.masterEur=event.target.checked;return;}

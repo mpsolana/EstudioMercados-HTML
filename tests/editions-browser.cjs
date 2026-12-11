@@ -28,7 +28,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     await page.evaluate(()=>{MarketData.prices=async ticker=>{MarketData.metadata.set(ticker,{currency:'EUR',priceType:'adjusted-close',name:ticker});return [{date:new Date('2025-01-01'),price:100},{date:new Date('2025-02-01'),price:102}];};});
     const download=page.waitForEvent('download');await page.locator('#gpDownloadPrices').click();const file=await download;await file.saveAs(path.resolve(__dirname,'../test-results/public-prices.json'));
    }else{
-    assert.deepEqual(sections,['section-panel','section-cartera','section-ayuda','section-individual']);
+    assert.deepEqual(sections,['section-carga','section-panel','section-cartera','section-ayuda','section-individual']);
     assert.equal(await page.evaluate(()=>typeof loadMarketsData),'undefined');assert.equal(await page.evaluate(()=>typeof fetchOpenFigiJson),'function');
     assert.equal(await page.locator('#gpExchange,#gpPriceFile').count(),0);
     assert.equal(await page.title(),'GP APP v'+require('../scripts/local-version.json').version);
@@ -51,7 +51,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
     await page.waitForFunction(()=>document.getElementById('statusText').textContent.startsWith('Análisis completado'),{},{timeout:60000});
     assert.equal(await page.evaluate(()=>currentData.length),72);assert.equal(await page.evaluate(()=>currentDataFrequency),'M');
     assert.ok(await page.locator('#resultsArea .js-plotly-plot').count()>5);
-    await page.locator('#section-btn-panel').click();
+    await page.locator('#section-btn-carga').click();
     await page.evaluate(async()=>{const book=XLSX.utils.book_new();XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([['Fondos aprobados'],[],['ISIN','Nombre','Categoría SL'],['ES0000000001','Activo A','RF']]),'Fondos');await SharedData.scan('bbdd',[new File([XLSX.write(book,{type:'array',bookType:'xlsx'})],'Fondos de terceros 202611.xlsx')]);await SharedData.load();});
     assert.equal(await page.evaluate(()=>SharedData.state.loaded.approved?.name),'Fondos de terceros 202611.xlsx');assert.equal(await page.evaluate(()=>approvedFundsState.records.length),1);
     const publicBook=await page.evaluate(()=>{OverviewPanel.state.categories=new Map([['ES0000000001',{instrument:'Activo público',type:'RF',generic:'RF EUROPA',account:'PRIVATE_ACCOUNT',client:'PRIVATE_NAME'}]]);OverviewPanel.state.yahooTickers=new Map([['ES0000000001','AAA']]);const book=OverviewPanel.exportMarketCatalog({returnWorkbook:true});return {names:book.SheetNames,rows:book.SheetNames.map(name=>XLSX.utils.sheet_to_json(book.Sheets[name],{header:1}))};});

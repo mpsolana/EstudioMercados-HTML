@@ -8,6 +8,14 @@ const {chromium}=require('playwright');
   page.on('pageerror',error=>errors.push(error.message));
   await page.goto(pathToFileURL(path.resolve(__dirname,'../local.html')).href,{waitUntil:'load'});
   await page.waitForFunction(()=>window.APP_CONFIDENTIAL&&typeof SharedData!=='undefined'&&typeof OverviewPanel!=='undefined'&&window.XLSX&&window.Plotly);
+  assert.equal(await page.locator('.top-nav-btn').first().getAttribute('id'),'section-btn-carga');
+  assert.equal(await page.locator('#sharedDataPanel').isVisible(),false);
+  await page.locator('[data-open-positions]').click();
+  assert.ok(await page.locator('#section-carga.active #sharedDataPanel').isVisible());
+  assert.ok(await page.locator('#section-carga.active #workspaceData').isVisible());
+  assert.equal(await page.locator('#section-cartera [data-workspace-scope="data"]').count(),0);
+  assert.equal(await page.locator('#section-carga #fundUniverseFileInput').count(),1);
+  assert.equal(await page.locator('#section-carga #portfolioExcelInput').count(),1);
   await page.evaluate(async()=>{
    const file=(name,sheets)=>{const book=XLSX.utils.book_new();for(const [sheet,rows] of Object.entries(sheets))XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet(rows),sheet);return new File([XLSX.write(book,{type:'array',bookType:'xlsx'})],name,{lastModified:1700000000000});};
    const header=Array(65).fill(null);header[2]='CUENTA (Inversis)';header[49]='PERFIL GESTION ID';
@@ -88,6 +96,7 @@ const {chromium}=require('playwright');
   await page.waitForFunction(()=>!SharedData.state.busy&&SharedData.state.sources.get('bbdd')?.handle===null);
   await page.getByRole('button',{name:'Cargar selección'}).click();
   await page.waitForFunction(()=>!SharedData.state.busy&&OverviewPanel.state.balances[0]?.amount===100);
+  await page.locator('#section-btn-panel').click();
   // Exercise the real calculation from file:// and the fallback if Workers are disabled.
   await page.getByRole('button',{name:'Planificación financiera',exact:true}).click();
   await page.locator('[data-plan-action="new-prospect"]').click();

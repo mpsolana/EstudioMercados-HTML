@@ -21,7 +21,7 @@ const ReportControls=(()=>{
         document.getElementById('workspaceInitialReports').prepend(panel);
         panel.insertAdjacentHTML('afterbegin','<label><input id="reportCompareProposal" type="checkbox" checked> Incluir fondos propuestos en el informe</label>');
         document.getElementById('reportCompareProposal').addEventListener('change',e=>{initial.includeProposal=e.target.checked;changed();});
-        const quality=document.createElement('details');quality.className='quality-explanation';quality.innerHTML='<summary>Calidad: estrellas y metodología</summary><p></p>';quality.querySelector('p').textContent=QualityCore.methodology;document.getElementById('workspaceData').before(quality);
+        const quality=document.createElement('details');quality.className='quality-explanation';quality.innerHTML='<summary>Calidad: estrellas y metodología</summary><p></p>';quality.querySelector('p').textContent=QualityCore.methodology;document.getElementById('workspaceQuality').before(quality);
         for(const th of document.querySelectorAll('#section-cartera th'))if(/score/i.test(th.textContent)){th.textContent=th.textContent.replace(/score/gi,'Calidad');th.title=QualityCore.methodology;}
         for(const id of ['proposalCurrentScore','proposalNewScore','aggregateWeightedScore','fundWeightedScore']){const label=document.getElementById(id)?.previousElementSibling;if(label)label.textContent=label.textContent.replace(/score/gi,'Calidad');}
         document.getElementById('reportChartX').value=initial.x;document.getElementById('reportChartY').value=initial.y;document.getElementById('reportChartSize').value=initial.size;

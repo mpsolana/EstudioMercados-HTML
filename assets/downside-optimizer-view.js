@@ -145,7 +145,7 @@ const PortfolioOptimizerView = (() => {
                         ${edit.type === 'RV' && field !== 'fxPct' ? 'disabled' : ''}
                         placeholder="${field === 'grossYield' && Number.isFinite(asset.referenceYield) ? 'YTM base: ' + fmt(asset.referenceYield) + '%' : 'Pendiente'}" data-opt-asset="${index}" data-opt-field="${field}" aria-label="${label} ${esc(asset.isin)}"></td>`).join('')}
                     </tr>`;
-            }).join('') : '<tr><td colspan="8">Carga el Excel maestro con históricos posis/prices desde Carga de datos.</td></tr>';
+            }).join('') : '<tr><td colspan="8">Carga el Excel maestro con históricos posis/prices desde Carga Datos.</td></tr>';
     }
     function config() {
         const form = panel.querySelector('form');
@@ -161,7 +161,7 @@ const PortfolioOptimizerView = (() => {
         const status = panel.querySelector('[data-optimizer-status]');
         result = null; clearResults();
         try {
-            if (settings.currency !== 'EUR' || !settings.pricesInBase) throw new Error('Confirma que el maestro contiene VL en EUR en Carga de datos. El control de exposición no convierte históricos en otra divisa.');
+            if (settings.currency !== 'EUR' || !settings.pricesInBase) throw new Error('Confirma que el maestro contiene VL en EUR en Carga Datos. El control de exposición no convierte históricos en otra divisa.');
             const selectedAssets = assets.map(asset => ({ ...asset, ...overrides.get(asset.isin) })).filter(asset => asset.included);
             const settingsSignature = sourceSignature();
             const data = config();
@@ -293,7 +293,7 @@ const PortfolioOptimizerView = (() => {
         panel = target;
         panel.classList.add('optimizer-panel');
         panel.innerHTML = `<h3>Optimizador de carteras · Downside y fundamentales</h3>
-            <p class="workspace-context">Carga el Maestro en Carga de datos. Revisa los fondos y sus métricas, ajusta los límites y ejecuta la búsqueda. El resultado se puede aplicar a la cartera individual.</p>
+            <p class="workspace-context">Carga el Maestro en Carga Datos. Revisa los fondos y sus métricas, ajusta los límites y ejecuta la búsqueda. El resultado se puede aplicar a la cartera individual.</p>
             <div class="optimizer-layout"><form class="optimizer-controls">
                 <label>Objetivo de optimización<select name="objective"><option value="downside">Rolling 3/5 años con penalización Ulcer</option><option value="rolling5">Maximizar el peor rolling a 5 años</option><option value="meanRolling5">Maximizar la media rolling a 5 años</option></select></label>
                 <div class="optimizer-constraint-actions"><button type="button" data-opt-constraints="none">Quitar restricciones</button><button type="button" data-opt-constraints="all">Activar restricciones</button></div>

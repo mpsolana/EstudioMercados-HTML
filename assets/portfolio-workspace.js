@@ -1,4 +1,4 @@
-const PortfolioWorkspace = { scope: 'data', step: 'diagnosis', tool: 'main', revision: 1, snapshots: {}, engine: 'audit-1' };
+const PortfolioWorkspace = { scope: 'initial', step: 'proposal', tool: 'main', revision: 1, snapshots: {}, engine: 'audit-1' };
 let initialRatePositions=[];
 let initialRateResults=[];
 async function exportInitialRateSensitivity(format){
@@ -142,7 +142,6 @@ function renderInitialRateSensitivity(){
 function portfolioWorkspaceReady(){return Boolean(fundUniverseState?.records?.length || fundPortfolioRows?.length || GdcModel.state.models.length);}
 function portfolioWorkspaceWarning(){
     const scope=PortfolioWorkspace.scope,tool=PortfolioWorkspace.tool;
-    if(scope==='data')return portfolioWorkspaceReady()?'':'Carga el ranking del universo o el Excel de cartera modelo para empezar.';
     const missing=[];
     if(['initial','aggregate','screener','model'].includes(scope)&&!fundUniverseState?.records?.length)missing.push('ranking del universo');
     if(scope==='initial'&&!fundPortfolioRows?.length&&!fundProposalState?.rows?.length)missing.push('cartera modelo u origen manual');
@@ -154,7 +153,7 @@ function portfolioWorkspaceWarning(){
     if(scope==='individual'&&tool==='assets'&&!loadedPortfolio?.portfolioData?.length)missing.push((window.APP_EXCEL_ONLY?'Maestro con históricos posis/prices':'Maestro con históricos posis/prices o cartera Yahoo'));
     if(scope==='aggregate'&&!aggregatePositionsState.rows.length)missing.push('posiciones agregadas');
     if(scope==='aggregate'&&tool==='massive'&&!Object.keys(loadedPortfolio?.priceSeries||{}).length)missing.push('Maestro con históricos posis/prices');
-    if(scope==='model'&&!GdcModel.state.models.length)missing.push('Excel GDC en Carga de datos');
+    if(scope==='model'&&!GdcModel.state.models.length)missing.push('Excel GDC o GICI');
     if(scope==='comparison'&&!PortfolioCompare.state.sources.some(Boolean))return 'Añade una cartera Excel para iniciar la comparativa.';
     return missing.length?`Para completar esta vista, carga: ${missing.join(' y ')}.`:'';
 }
@@ -202,20 +201,10 @@ function invalidatePortfolioReports() {
 function portfolioWorkflowRefresh() {
     const w = PortfolioWorkspace;
     const calculationHelp=document.querySelector('.workspace-calculation-help');if(calculationHelp)calculationHelp.hidden=w.scope!=='individual'||w.step!=='diagnosis'||!['main','yahoo'].includes(w.tool);
-    document.querySelectorAll('[data-workspace-scope]').forEach(b=>{if(b.dataset.workspaceScope!=='data')b.disabled=!portfolioWorkspaceReady();});
-    document.querySelector('.workspace-steps').hidden=['data','model','comparison'].includes(w.scope);
-    const warning=document.getElementById('workspaceMissingData');warning.textContent=portfolioWorkspaceWarning();warning.hidden=!warning.textContent;
-    if(w.scope==='data'){
-        document.querySelectorAll('[data-workspace-panel]').forEach(el=>el.hidden=true);
-        const data=document.getElementById('workspaceData');data.hidden=false;data.classList.remove('hidden');
-        document.getElementById('workspaceTools').hidden=true;
-        document.getElementById('workspaceReportOptions').hidden=true;
-        document.getElementById('workspaceQuality').hidden=true;
-        document.getElementById('workspaceContext').textContent='Seis cargas independientes para cada proceso';
-        document.querySelectorAll('[data-workspace-scope]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.workspaceScope==='data')));
-        document.querySelectorAll('[data-workspace-only]').forEach(el=>el.hidden=!el.dataset.workspaceOnly.split(' ').includes('data'));
-        return;
-    }
+    document.querySelectorAll('[data-workspace-scope]').forEach(b=>{b.disabled=!portfolioWorkspaceReady();});
+    document.querySelector('.workspace-steps').hidden=['model','comparison'].includes(w.scope);
+    const warning=document.getElementById('workspaceMissingData');warning.textContent=portfolioWorkspaceWarning();warning.parentElement.hidden=!warning.textContent;
+    document.getElementById('workspaceOpenData').hidden=w.scope==='comparison';
     if(['model','comparison'].includes(w.scope)){
         document.querySelectorAll('[data-workspace-panel]').forEach(el=>el.hidden=true);
         const panel=document.getElementById(w.scope==='model'?'workspaceModel':'workspacePortfolioCompare');panel.hidden=false;panel.classList.remove('hidden');
@@ -302,10 +291,10 @@ function initializePortfolioWorkspace() {
     root.classList.add('portfolio-workspace');
     const header = root.firstElementChild; header.hidden = true;
     const shell = document.createElement('div');
-    shell.innerHTML = `<div class="workspace-heading"><div><h2>Analisis de carteras</h2><small id="workspaceContext"></small></div><div class="workspace-scope"><button data-workspace-scope="individual">Cartera individual</button><button data-workspace-scope="aggregate">Posiciones agregadas</button></div></div><nav class="workspace-steps" aria-label="Proceso de analisis"><button data-workspace-step="diagnosis">01 Diagnostico</button><button data-workspace-step="proposal">01 Analisis inicial</button><button data-workspace-step="report">02 Informe</button></nav><div id="workspaceTools" class="workspace-tools"></div><div id="workspaceQuality" class="workspace-status" role="status"></div><section id="workspaceData" class="workspace-panel" data-workspace-panel></section><section id="workspaceIndividualReports" class="workspace-panel" data-workspace-panel></section><section id="workspaceManagerReports" class="workspace-panel" data-workspace-panel></section>`;
+    shell.innerHTML = `<div class="workspace-heading"><div><h2>Analisis de carteras</h2><small id="workspaceContext"></small></div><div class="workspace-scope"><button data-workspace-scope="individual">Cartera individual</button><button data-workspace-scope="aggregate">Posiciones agregadas</button></div></div><nav class="workspace-steps" aria-label="Proceso de analisis"><button data-workspace-step="diagnosis">01 Diagnostico</button><button data-workspace-step="proposal">01 Analisis inicial</button><button data-workspace-step="report">02 Informe</button></nav><div id="workspaceTools" class="workspace-tools"></div><div id="workspaceQuality" class="workspace-status" role="status"></div><section id="workspaceIndividualReports" class="workspace-panel" data-workspace-panel></section><section id="workspaceManagerReports" class="workspace-panel" data-workspace-panel></section>`;
     root.prepend(shell);
-    shell.querySelector('.workspace-scope').insertAdjacentHTML('afterbegin','<button data-workspace-scope="data">Carga de datos</button><button data-workspace-scope="initial">Analisis Inicial</button>');
-    document.getElementById('workspaceQuality').insertAdjacentHTML('beforebegin','<p id="workspaceMissingData" class="workspace-status" role="status"></p>');
+    shell.querySelector('.workspace-scope').insertAdjacentHTML('afterbegin','<button data-workspace-scope="initial">Analisis Inicial</button>');
+    document.getElementById('workspaceQuality').insertAdjacentHTML('beforebegin','<div class="workspace-status"><span id="workspaceMissingData" role="status"></span> <button id="workspaceOpenData" type="button" class="underline" onclick="switchSection(&quot;carga&quot;)">Ir a Carga Datos</button></div>');
     shell.querySelector('.workspace-scope').insertAdjacentHTML('beforeend','<button data-workspace-scope="screener">Screener</button>');
     shell.querySelector('.workspace-scope').insertAdjacentHTML('beforeend','<button data-workspace-scope="model">GDC/GICI · Cartera modelo</button>');
     shell.querySelector('.workspace-scope').insertAdjacentHTML('beforeend','<button data-workspace-scope="comparison">Comparativa de carteras</button>');
@@ -385,7 +374,6 @@ function initializePortfolioWorkspace() {
         const description = help.querySelectorAll('dd')[i]; description.id = `${id}-help`; document.getElementById(id).setAttribute('aria-describedby',description.id);
     });
     const unit = document.createElement('label'); unit.className = 'workspace-context'; unit.innerHTML = 'Unidad de pesos de scoring y propuesta <select id="fundWeightUnit"><option value="percent">Porcentaje (0-100)</option><option value="fraction">Fraccion (0-1)</option><option value="amount">Importes (se normalizan)</option></select>'; data.prepend(unit);
-    unit.dataset.workspaceOnly = 'data';
     const oldNav = document.getElementById('portfolioSubtab-main').parentElement; oldNav.hidden = true;
     const tools = { main:'Evolucion y riesgo', scoring:'Scoring', assets:'Distribucion', funds:'Comparativa fondos', yahoo:'Cartera Yahoo', aggregate:'Posiciones', massive:'Comparador masivo' };
     document.getElementById('workspaceTools').innerHTML = Object.entries(tools).filter(([key])=>!window.APP_EXCEL_ONLY||!['yahoo','scoring'].includes(key)).map(([key,label]) => `<button data-workspace-tool="${key}">${label}</button>`).join('');
@@ -452,7 +440,9 @@ function initializePortfolioWorkspace() {
         if (b.dataset.workspaceScope || b.dataset.workspaceStep || b.dataset.workspaceTool) portfolioWorkflowRefresh();
         if (b.dataset.workspaceStep === 'metrics') renderFundUniverseMetricComparison();
     });
-    root.addEventListener('input', event => { if (!event.target.closest('[data-compact-fund-panel],#portfolioSubtabContent-screener,#assetAllocationWeights,.initial-metric-input,.aggregate-score-input,#workspacePortfolioCompare,#workspaceModel,#workspaceInitialRates,#workspaceIndividualOptimizer')) { invalidatePortfolioReports(); portfolioWorkflowRefresh(); } });
+    const onWorkspaceInput = event => { if (!event.target.closest('[data-compact-fund-panel],#portfolioSubtabContent-screener,#assetAllocationWeights,.initial-metric-input,.aggregate-score-input,#workspacePortfolioCompare,#workspaceModel,#workspaceInitialRates,#workspaceIndividualOptimizer')) { invalidatePortfolioReports(); portfolioWorkflowRefresh(); } };
+    root.addEventListener('input', onWorkspaceInput);
+    data.addEventListener('input', onWorkspaceInput);
     const originalScoring=window.runFundScoringAnalysis;
     window.runFundScoringAnalysis=(...args)=>PortfolioLoading.track(originalScoring(...args));
     for (const name of ['importFundUniverseFile','importApprovedFundsFile','importFundScoringPortfolioFile','importAggregatePositionsFile','importAssetClassScreenerFile','importPortfolioExcel']) {
@@ -463,7 +453,7 @@ function initializePortfolioWorkspace() {
     }
     for (const [name, kind, previewId] of [['generatePortfolioReport','individual','portfolioReportPreview'],['generateManagerReport','aggregate','managerReportPreview'],['generateFundProposalReport','proposal','fundProposalReportPreview']]) {
         const original = window[name]; window[name] = async (...args) => {
-            if (kind === 'individual' && portfolioHistoryStale()) { alert('Vuelve a cargar o importar la cartera con las nuevas hipotesis antes de generar el informe.'); PortfolioWorkspace.scope = 'data'; portfolioWorkflowRefresh(); return; }
+            if (kind === 'individual' && portfolioHistoryStale()) { alert('Vuelve a cargar o importar la cartera con las nuevas hipotesis antes de generar el informe.'); switchSection('carga'); return; }
             return PortfolioLoading.run(async()=>{
             await PortfolioLoading.phase(15,'Calculando tablas y gráficos del informe…');
             if (kind === 'aggregate') managerReportHtml = ''; else if (kind === 'individual') portfolioReportHtml = ''; else fundProposalState.reportHtml = '';
