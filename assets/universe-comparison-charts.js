@@ -24,9 +24,9 @@ const UniverseComparisonCharts=(()=>{
   if(!fundUniverseState?.records?.length){empty('Carga el universo para visualizar las dos gráficas.');return;}
   origin ||= resolveFundUniverseInput(document.getElementById('fundUniverseCompareOriginInput')?.value);
   if(!origin){empty('Selecciona un fondo origen en la comparativa.');return;}
-  comparisons ||= fundUniverseCompareState.comparisons.map(isin=>fundUniverseState.isinIndex.get(isin)).filter(Boolean);
   proposed=proposed===undefined?fundUniverseCompareSelectedProposed():proposed;
-  const selected=[{record:origin,role:'Origen'},...comparisons.map((record,i)=>({record,role:`Comparación ${i+1}`})),...(proposed?[{record:proposed,role:'Propuesto'}]:[])];
+  comparisons ||= fundUniverseComparableSelection(origin,proposed).entries;
+  const selected=[{record:origin,role:'Origen'},...comparisons.map(item=>({...item,role:item.label})),...(proposed?[{record:proposed,role:'Propuesto'}]:[])];
   const filters=fundUniverseCompareFilters(),cats=compareFilterValues(filters.category);
   const options=[...new Set((cats.length?cats:[origin.category]).filter(Boolean))];
   const context=origin.isin+'|'+options.join('|');if(categoryContext!==context||!options.includes(category)){category=options.includes(origin.category)?origin.category:options[0]||'';categoryContext=context;}
@@ -37,14 +37,22 @@ const UniverseComparisonCharts=(()=>{
   const keys=family.keys,labels=keys.map(key=>/\d+$/.test(key)?key.match(/\d+$/)[0]+(key.endsWith('1')?' año':' años'):'Último dato');
   const ranges=core.ranges(peers,keys,selected.map(item=>item.record.isin));
   const fullName=item=>`${item.role} · ${item.record.name} · ${item.record.isin}`;
-  const traces=selected.map((item,i)=>({type:'bar',name:esc(fullName(item)),x:labels,y:keys.map(key=>Number.isFinite(item.record[key])?item.record[key]:null),marker:{color:colors[i%colors.length]},text:keys.map(key=>Number.isFinite(item.record[key])?valueText(item.record[key],family):''),textposition:'outside',cliponaxis:false,customdata:keys.map(()=>esc(item.record.category||'Sin categoría')+' · '+esc(item.record.currency||'Divisa sin informar')),hovertemplate:'%{x}<br>%{y:.2f}'+(family.pct?' %':'')+'<br>%{customdata}<extra>%{fullData.name}</extra>'}));
+  const traceStyle=(item,i)=>({
+   name:esc(fullName(item)),
+   ...(item.group?{legendgroup:item.group,legendgrouptitle:{text:item.role},showlegend:selected.findIndex(other=>other.group===item.group)===i}:{}),
+   marker:{color:fundUniverseGroupStyles[item.group]?.color||colors[i%colors.length]}
+  });
+  const traces=selected.map((item,i)=>({type:'bar',...traceStyle(item,i),x:labels,y:keys.map(key=>Number.isFinite(item.record[key])?item.record[key]:null),text:keys.map(key=>!item.group&&Number.isFinite(item.record[key])?valueText(item.record[key],family):''),textposition:'outside',cliponaxis:false,customdata:keys.map(()=>esc(item.record.category||'Sin categoría')+' · '+esc(item.record.currency||'Divisa sin informar')),hovertemplate:'%{x}<br>%{y:.2f}'+(family.pct?' %':'')+'<br>%{customdata}<extra>%{fullData.name}</extra>'}));
   const shared={paper_bgcolor:'#ffffff',plot_bgcolor:'#ffffff',font:{family:'Arial, sans-serif',color:'#263b4c',size:12},height:490,margin:{t:35,l:60,r:25,b:160},yaxis:{title:family.label+(family.pct?' (%)':''),gridcolor:'#e4e9ed',zerolinecolor:'#97a8b5',automargin:true},legend:{orientation:'h',y:-.25,x:0},hoverlabel:{namelength:-1}};
   // Keep the same subdued palette and marker identity in both charts.
   const bar=document.getElementById('universeMetricBarChart'),range=document.getElementById('universeMetricRangeChart');
   const plot=(el,data,layout)=>el._fullLayout?Plotly.react(el,data,layout,{responsive:true,displaylogo:false}):Plotly.newPlot(el,data,layout,{responsive:true,displaylogo:false});
   plot(bar,traces,{...shared,barmode:'group',bargap:.25});
   const shapes=[];ranges.forEach((item,index)=>{if(!item.values)return;for(let i=0;i<4;i++)shapes.push({type:'rect',x0:index-.32,x1:index+.32,y0:item.values[i],y1:item.values[i+1],fillcolor:bands[i],line:{color:'#ffffff',width:1},layer:'below'});});
-  const points=selected.map((item,i)=>({type:'scatter',mode:'markers+text',name:esc(fullName(item)),x:keys.map((_,j)=>j+(i-(selected.length-1)/2)*Math.min(.12,.5/selected.length)),y:keys.map(key=>Number.isFinite(item.record[key])?item.record[key]:null),marker:{color:colors[i%colors.length],size:10,symbol:['circle','diamond','triangle-up','square','x'][i%5],line:{color:'#ffffff',width:1}},text:keys.map(key=>Number.isFinite(item.record[key])?valueText(item.record[key],family):''),textfont:{size:11},textposition:'top center',cliponaxis:false,hovertemplate:'%{y:.2f}'+(family.pct?' %':'')+'<extra>%{fullData.name}</extra>'}));
+  const points=selected.map((item,i)=>{
+   const style=traceStyle(item,i);
+   return {type:'scatter',mode:item.group?'markers':'markers+text',...style,x:keys.map((_,j)=>j+(i-(selected.length-1)/2)*Math.min(.12,.5/selected.length)),y:keys.map(key=>Number.isFinite(item.record[key])?item.record[key]:null),marker:{...style.marker,size:10,symbol:fundUniverseGroupStyles[item.group]?.symbol||['circle','diamond','triangle-up','square','x'][i%5],line:{color:'#ffffff',width:1}},text:keys.map(key=>!item.group&&Number.isFinite(item.record[key])?valueText(item.record[key],family):''),textfont:{size:11},textposition:'top center',cliponaxis:false,hovertemplate:'%{y:.2f}'+(family.pct?' %':'')+'<extra>%{fullData.name}</extra>'};
+  });
   const extent=[...points.flatMap(trace=>trace.y).filter(Number.isFinite),...ranges.flatMap(item=>item.values||[])],min=extent.length?Math.min(...extent):0,max=extent.length?Math.max(...extent):1,pad=Math.max((max-min)*.15,Math.abs(max)*.03,.05);
   plot(range,points,{...shared,shapes,xaxis:{tickmode:'array',tickvals:keys.map((_,i)=>i),ticktext:labels,range:[-.6,keys.length-.4],zeroline:false,showgrid:false},yaxis:{...shared.yaxis,range:[min-pad,max+pad]},annotations:ranges.map((item,i)=>({x:i,y:1.04,yref:'paper',text:`n=${item.count}${item.count<5?' · sin rango':''}`,showarrow:false,captureevents:true,hovertext:item.values?item.values.map((value,j)=>['P5','P25','P50','P75','P95'][j]+': '+valueText(value,family)).join('<br>'):'Se necesitan al menos 5 peers válidos para mostrar el rango.',font:{size:11,color:'#52687a'}}))});
   const mismatch=selected.some(item=>normalizeHeaderLabel(item.record.category||'')!==normalizeHeaderLabel(category)||currency&&String(item.record.currency||'').trim().toUpperCase()!==currency);

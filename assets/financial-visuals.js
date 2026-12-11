@@ -34,6 +34,7 @@
             let color;
             if (trace.meta?.financialRole==='origin') color=colors.blue;
             else if (trace.meta?.financialRole==='proposal') color=colors.gray;
+            else if (id==='fundUniverseCompareChart'&&/^#[0-9a-f]{6}$/i.test(trace.meta?.fixedColor||'')) color=trace.meta.fixedColor;
             else if (/^(Universo\b|Peer group\b)/i.test(trace.name || '')) color = '#b6c4cf';
             else if (/^Media\b/i.test(trace.name || '') && trace.marker?.symbol === 'diamond') color = '#454b53';
             else if(id==='gdcCategoryOverviewChart'&&/^#[0-9a-f]{6}$/i.test(trace.marker?.color||''))color=trace.marker.color;
