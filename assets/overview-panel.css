@@ -1,3 +1,7 @@
+#overviewData{background:#fff;margin:1.5rem 0;padding:1rem clamp(.8rem,2vw,1.8rem);border-top:3px solid #235779;border-bottom:1px solid #d6e0e8}
+#overviewData h2{color:#193b56;font-size:1.15rem;font-weight:700;margin-bottom:.8rem}
+#overviewData .overview-privacy{margin:.65rem 0 0}
+#overviewData .overview-status:empty{display:none}
 body>nav.overview-brandbar{background:#fff!important;color:#075aa3!important;border-bottom:1px solid #d8e4ef!important}body>nav.overview-brandbar h1{color:#075aa3!important}body>nav.overview-brandbar #versionLabel{color:#63798b}
 #marketsContent>div:has(#marketsPortfolioAssetsInput){display:none}
 #overviewPanel [data-load-yahoo-assets]{border:1px solid #145c9d;background:#145c9d;color:#fff;padding:.5rem .8rem;margin:.6rem 0;cursor:pointer}

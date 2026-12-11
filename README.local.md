@@ -14,7 +14,7 @@ Si necesitas visualizar el catálogo en GP APP Mercados, carga Categorización y
 2. En **Carga Datos**, pulsa **Vincular BBDD**, entra directamente en `SL_SLAM_DPTO_GDC - General/Comités/BBDD` y confirma **Seleccionar carpeta** en el selector de Chrome. Seleccionar su carpeta superior no incorpora los Excel de las subcarpetas.
 3. Pulsa **Vincular Control DNI** y selecciona `SL_SLAM_DPTO_GDC - General/Dia Dia GDC & Gestión Pasiva/Dia Dia`.
 4. Revisa los candidatos. Elige el Maestro que corresponda: puede haber varias plantillas válidas. Confirma que sus históricos están expresados en EUR únicamente si lo has verificado.
-5. Pulsa **Cargar selección**. Revisa las fechas de valoración y los tipos de cambio pendientes en el panel.
+5. Pulsa **Cargar selección**. Revisa las fechas de valoración y los tipos de cambio pendientes en **Archivos del panel patrimonial**, dentro de **Carga Datos**.
 
 Al vincular se muestra el progreso y el número de Excel encontrados y reconocidos. Vincular descubre y propone los archivos: los datos se incorporan al análisis después de pulsar **Cargar selección**. Si no se encuentra ningún Excel, se indica qué carpeta seleccionar. Un archivo no disponible en OneDrive se señala con su nombre y no impide revisar los demás; comprueba que esté descargado en el equipo y vuelve a revisar.
 
