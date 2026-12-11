@@ -1,17 +1,19 @@
 (function(root){
     const e=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const pct=value=>Number.isFinite(value)?`${(value*100).toFixed(1)}%`:'—';
-    const eur=value=>Number.isFinite(value)?`${Math.round(value).toLocaleString('es-ES')} €`:'No informado';
+    const eur=value=>Number.isFinite(value)?`${(Math.round(value)||0).toLocaleString('es-ES')} €`:'No informado';
     const table=(headers,rows)=>`<table><thead><tr>${headers.map(h=>`<th>${e(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(cell=>`<td>${e(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+    const rating=score=>Number.isFinite(score)&&score>=0&&score<=4?(typeof QualityCore!=='undefined'?QualityCore.rating(score):Math.floor(score)+1):null;
+    const stars=count=>count?'★'.repeat(count)+'☆'.repeat(5-count):'Sin clasificación';
     const note=(plan,key)=>plan[key]?`<p>${e(plan[key]).replace(/\n/g,'<br>')}</p>`:'';
-    function plot({title,labels,series,kind='line',highlight=-1}){
+    function plot({title,labels,series,kind='line',highlight=-1,nonnegative=false}){
         if(typeof document==='undefined'||!document.createElement)return '';
         const canvas=document.createElement('canvas');canvas.width=980;canvas.height=350;const ctx=canvas.getContext?.('2d');if(!ctx)return '';
         const w=canvas.width,h=canvas.height,l=85,r=30,t=50,b=58,all=series.flatMap(item=>item.values).filter(Number.isFinite);
         if(!all.length)return '';
-        let lo=kind==='bar'?Math.min(0,...all):Math.min(...all),hi=kind==='bar'?Math.max(0,...all):Math.max(...all);if(hi===lo)hi=lo+1;if(kind==='line'){const pad=(hi-lo)*.08;lo-=pad;hi+=pad;}const y=value=>t+(hi-value)/(hi-lo)*(h-t-b),x=index=>l+index/Math.max(1,labels.length-1)*(w-l-r);
+        let lo=kind==='bar'?Math.min(0,...all):Math.min(...all),hi=kind==='bar'?Math.max(0,...all):Math.max(...all);if(hi===lo)hi=lo+1;if(kind==='line'){const pad=(hi-lo)*.08;lo-=pad;hi+=pad;}if(nonnegative)lo=Math.max(0,lo);const y=value=>t+(hi-value)/(hi-lo)*(h-t-b),x=index=>l+index/Math.max(1,labels.length-1)*(w-l-r);
         ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);ctx.fillStyle='#174d79';ctx.font='bold 17px Arial';ctx.fillText(title,l,27);
-        ctx.strokeStyle='#d9e3eb';ctx.fillStyle='#596b7a';ctx.font='12px Arial';for(let i=0;i<=4;i++){const value=lo+(hi-lo)*i;const yy=y(value);ctx.beginPath();ctx.moveTo(l,yy);ctx.lineTo(w-r,yy);ctx.stroke();ctx.fillText(Number(value).toLocaleString('es-ES',{maximumFractionDigits:1}),8,yy+4);}
+        ctx.strokeStyle='#d9e3eb';ctx.fillStyle='#596b7a';ctx.font='12px Arial';for(let i=0;i<=4;i++){const value=lo+(hi-lo)*i/4;const yy=y(value);ctx.beginPath();ctx.moveTo(l,yy);ctx.lineTo(w-r,yy);ctx.stroke();ctx.fillText(Number(value).toLocaleString('es-ES',{maximumFractionDigits:1}),8,yy+4);}
         if(kind==='bar')series.forEach((line,j)=>line.values.forEach((value,i)=>{if(!Number.isFinite(value))return;const gap=(w-l-r)/Math.max(1,labels.length),bar=Math.min(24,gap/Math.max(2,series.length+1));ctx.fillStyle=i===highlight?'#e59b2d':line.color;ctx.fillRect(x(i)-series.length*bar/2+j*bar,Math.min(y(value),y(0)),bar*.9,Math.abs(y(value)-y(0)));}));
         else series.forEach(line=>{ctx.strokeStyle=line.color;ctx.lineWidth=2.5;ctx.beginPath();line.values.forEach((value,i)=>{if(!Number.isFinite(value))return;if(i===0)ctx.moveTo(x(i),y(value));else ctx.lineTo(x(i),y(value));});ctx.stroke();});
         if(highlight>=0){ctx.strokeStyle='#e59b2d';ctx.setLineDash([5,4]);ctx.beginPath();ctx.moveTo(x(highlight),t);ctx.lineTo(x(highlight),h-b);ctx.stroke();ctx.setLineDash([]);}
@@ -47,18 +49,68 @@
         const points=[...group.records.values()].filter(item=>Number.isFinite(item.ter)&&Number.isFinite(item.score)&&item.ter>=0&&item.score>=0&&item.score<=4);
         if(!points.length)return '';
         const canvas=document.createElement('canvas');canvas.width=980;canvas.height=350;const ctx=canvas.getContext?.('2d');if(!ctx)return '';
-        const l=85,r=35,t=45,b=65,w=canvas.width,h=canvas.height,maxTer=Math.max(.5,...points.map(item=>item.ter))*1.08;
-        const x=value=>l+value/maxTer*(w-l-r),y=value=>t+(4-value)/4*(h-t-b);
+        const l=85,r=35,t=45,b=65,w=canvas.width,h=canvas.height,maxTer=Math.max(.5,record.ter,...points.map(item=>item.ter))*1.08;
+        const x=value=>l+value/maxTer*(w-l-r),y=value=>t+(5-value)/4*(h-t-b);
         ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);ctx.fillStyle='#174d79';ctx.font='bold 17px Arial';ctx.fillText('Calidad frente a TER · categoría Morningstar',l,27);
-        ctx.strokeStyle='#dce5ec';ctx.font='12px Arial';ctx.fillStyle='#5a7184';for(let i=0;i<=4;i++){const yy=y(i);ctx.beginPath();ctx.moveTo(l,yy);ctx.lineTo(w-r,yy);ctx.stroke();ctx.fillText(String(i),l-25,yy+4);}for(let i=0;i<=5;i++){const xx=x(maxTer*i/5);ctx.beginPath();ctx.moveTo(xx,t);ctx.lineTo(xx,h-b);ctx.stroke();ctx.fillText(`${(maxTer*i/5).toFixed(1)}%`,xx-15,h-b+19);}
-        for(const item of points){ctx.beginPath();ctx.arc(x(item.ter),y(item.score),3.5,0,Math.PI*2);ctx.fillStyle='#a9c7d9';ctx.fill();}
-        if(Number.isFinite(peer?.meanTer)&&Number.isFinite(peer?.meanScore)){ctx.fillStyle='#4e6476';ctx.beginPath();ctx.moveTo(x(peer.meanTer),y(peer.meanScore)-8);ctx.lineTo(x(peer.meanTer)+8,y(peer.meanScore));ctx.lineTo(x(peer.meanTer),y(peer.meanScore)+8);ctx.lineTo(x(peer.meanTer)-8,y(peer.meanScore));ctx.fill();}
-        ctx.beginPath();ctx.arc(x(record.ter),y(record.score),8,0,Math.PI*2);ctx.fillStyle='#075aa3';ctx.fill();ctx.fillStyle='#075aa3';ctx.font='bold 12px Arial';ctx.fillText('Fondo',Math.min(w-r-46,x(record.ter)+12),y(record.score)-9);
-        ctx.fillStyle='#536b7e';ctx.font='12px Arial';ctx.fillText('TER (%)',w/2,h-12);ctx.fillText('Score',10,t-8);ctx.fillText('● Peers    ◆ Media peers    ● Fondo',l,h-12);
+        ctx.strokeStyle='#dce5ec';ctx.font='12px Arial';ctx.fillStyle='#5a7184';for(let i=1;i<=5;i++){const yy=y(i);ctx.beginPath();ctx.moveTo(l,yy);ctx.lineTo(w-r,yy);ctx.stroke();ctx.fillText(i+'★',l-25,yy+4);}for(let i=0;i<=5;i++){const xx=x(maxTer*i/5);ctx.beginPath();ctx.moveTo(xx,t);ctx.lineTo(xx,h-b);ctx.stroke();ctx.fillText(`${(maxTer*i/5).toFixed(1)}%`,xx-15,h-b+19);}
+        for(const item of points){ctx.beginPath();ctx.arc(x(item.ter),y(rating(item.score)),4,0,Math.PI*2);ctx.fillStyle='rgba(137,165,185,.36)';ctx.fill();}
+        if(Number.isFinite(peer?.meanTer)&&rating(peer?.meanScore)){ctx.fillStyle='#4e6476';ctx.beginPath();ctx.moveTo(x(peer.meanTer),y(rating(peer.meanScore))-8);ctx.lineTo(x(peer.meanTer)+8,y(rating(peer.meanScore)));ctx.lineTo(x(peer.meanTer),y(rating(peer.meanScore))+8);ctx.lineTo(x(peer.meanTer)-8,y(rating(peer.meanScore)));ctx.fill();}
+        ctx.beginPath();ctx.arc(x(record.ter),y(rating(record.score)),8,0,Math.PI*2);ctx.fillStyle='#075aa3';ctx.fill();ctx.fillStyle='#075aa3';ctx.font='bold 12px Arial';ctx.fillText('Fondo',Math.min(w-r-46,x(record.ter)+12),y(rating(record.score))-9);
+        ctx.fillStyle='#536b7e';ctx.font='12px Arial';ctx.fillText('TER (%)',w/2,h-12);ctx.fillText('Calidad',10,t-8);ctx.fillText('● Peers    ◆ Media peers    ● Fondo',l,h-12);
         return `<figure><img src="${canvas.toDataURL('image/png')}" alt="Calidad frente a TER de ${e(record.name||record.isin)}"></figure>`;
     }
-    function balance(plan){const financial=(plan.investableAssets||0)+(plan.otherFinancialAssets||0),nonfinancial=plan.nonfinancialAssets||0,assets=financial+nonfinancial,liabilities=plan.liabilities||0,net=assets-liabilities;return `<h2>2. Balance de situación</h2>${table(['Activos y pasivos','Importe','% activos'],[['Patrimonio invertible',eur(plan.investableAssets),assets?pct(plan.investableAssets/assets):'—'],['Otros activos financieros',eur(plan.otherFinancialAssets),assets?pct((plan.otherFinancialAssets||0)/assets):'—'],['Activos no financieros',eur(plan.nonfinancialAssets),assets?pct(nonfinancial/assets):'—'],['Total activos',eur(assets),'100%'],['Deudas',eur(plan.liabilities),assets?pct(liabilities/assets):'—'],['Patrimonio neto parcial',eur(net),'—']])}${note(plan,'balanceNotes')}<p class="note">El patrimonio neto es parcial si faltan activos o pasivos. Solo el patrimonio invertible alimenta la simulación.</p><h2>3. Cuenta de pérdidas y ganancias y flujo de caja</h2>${table(['Concepto','Importe anual'],[['Ingresos netos del trabajo',eur(plan.netLaborIncome)],['Otros ingresos netos',eur(plan.netOtherIncome)],['Total ingresos netos',eur((plan.netLaborIncome||0)+(plan.netOtherIncome||0))],['Gastos anuales',eur(plan.annualSpending)],['Flujo neto antes de objetivos',eur((plan.netLaborIncome||0)+(plan.netOtherIncome||0)-(plan.annualSpending||0))],['Pensión neta prevista al jubilarse',eur(plan.netPension)]])}${note(plan,'pnlNotes')}<p class="note">Importes netos facilitados por el gestor; no se desglosan impuestos ni partidas no informadas.</p>`;}
-    function depletion(plan,projection){const rows=projection.yearly,ret=rows.findIndex(row=>row.age>=plan.retirementAge),ages=rows.map(row=>row.age);return `<h3>Consumo del ahorro y prestaciones</h3>${plot({title:'Patrimonio invertible final por edad (€)',labels:ages,series:[{name:'Patrimonio final',color:'#075aa3',values:rows.map(row=>row.ending)}],kind:'bar',highlight:ret})}${plot({title:'Ingresos menos gastos y objetivos por edad (€)',labels:ages,series:[{name:'Flujo neto anual',color:'#65b8e5',values:rows.map(row=>row.income-row.spending+row.goals)}],kind:'bar',highlight:ret})}<p class="note">La barra naranja marca el primer año de jubilación (${e(plan.retirementAge)} años). Ambas series corresponden al escenario central; la pensión está incluida en ingresos desde la jubilación.</p>`;}
+    function statement(headers,rows){
+        return `<table class="planning-statement"><thead><tr>${headers.map(h=>`<th>${e(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(([style,...cells])=>`<tr${style?` class="planning-${style}"`:''}>${cells.map(cell=>`<td>${e(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+    }
+    function balance(plan){
+        const financial=(plan.investableAssets||0)+(plan.otherFinancialAssets||0);
+        const assets=financial+(plan.nonfinancialAssets||0),liabilities=plan.liabilities||0,net=assets-liabilities;
+        const partial=[plan.otherFinancialAssets,plan.nonfinancialAssets,plan.liabilities].some(value=>!Number.isFinite(value));
+        const share=value=>assets&&Number.isFinite(value)?pct(value/assets):'—';
+        const income=plan.netLaborIncome+plan.netOtherIncome;
+        return `<h2>2. Balance de situación</h2>${statement(['Partida','Importe','% de activos'],[
+            ['group','Activo','',''],
+            ['','Patrimonio invertible',eur(plan.investableAssets),share(plan.investableAssets)],
+            ['','Otros activos financieros',eur(plan.otherFinancialAssets),share(plan.otherFinancialAssets)],
+            ['subtotal','Total activos financieros',eur(financial),share(financial)],
+            ['','Activos no financieros',eur(plan.nonfinancialAssets),share(plan.nonfinancialAssets)],
+            ['total','Total activo informado',eur(assets),share(assets)],
+            ['group','Patrimonio neto y pasivo','',''],
+            ['subtotal','Total pasivo (deudas)',eur(plan.liabilities),share(plan.liabilities)],
+            ['','Patrimonio neto'+(partial?' parcial':''),eur(net),share(net)],
+            ['total','Total patrimonio neto y pasivo informado',eur(assets),share(assets)]
+        ])}${note(plan,'balanceNotes')}<p class="note">Solo el patrimonio invertible alimenta la simulación. El patrimonio neto es parcial cuando faltan partidas.</p>
+        <h2>3. Cuenta de pérdidas y ganancias y flujo de caja</h2>${statement(['Partida','Importe anual','% de ingresos'],[
+            ['group','Ingresos y gastos actuales','',''],
+            ['','Ingresos netos del trabajo',eur(plan.netLaborIncome),income?pct(plan.netLaborIncome/income):'—'],
+            ['','Otros ingresos netos',eur(plan.netOtherIncome),income?pct(plan.netOtherIncome/income):'—'],
+            ['subtotal','Total ingresos netos',eur(income),income?'100%':'—'],
+            ['','Gastos anuales',eur(-plan.annualSpending),income?pct(-plan.annualSpending/income):'—'],
+            ['total','Flujo neto antes de objetivos y ventas',eur(income-plan.annualSpending),income?pct((income-plan.annualSpending)/income):'—'],
+            ['group','Jubilación','',''],
+            ['','Pensión neta prevista (euros de hoy)',eur(plan.netPension),'—']
+        ])}${note(plan,'pnlNotes')}<p class="note">El sueldo, los otros ingresos y la pensión se introducen netos. El impuesto estimado sobre ventas se recoge en la proyección.</p>`;
+    }
+    function depletionDate(plan,projection){
+        const first=projection.centralDepletion;
+        if(!first)return 'Sin agotamiento hasta el horizonte';
+        const date=new Date(plan.asOf||plan.reviewDate);
+        if(!Number.isFinite(+date))return `Año ${first.year} del plan`;
+        const monthEnd=new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth()+first.month+1,0));
+        return `${monthEnd.getUTCFullYear()} · año ${first.year} del plan`;
+    }
+    function objectives(plan,projection){
+        const items=projection.objectives||[];
+        if(!items.length)return '';
+        return `<h3>Cobertura por objetivo de retirada</h3>${table(['Objetivo','Escenario central','Trayectorias que lo financian'],items.map(item=>[
+            plan.goals[item.index].name,item.central?'Cumplido':'No se cubre íntegramente',pct(item.probability)
+        ]))}<p class="note">Un objetivo se considera financiado si se cubren todos sus pagos. Se prioriza el gasto recurrente y, para retiradas que coinciden en el mismo mes, se aplica el orden del formulario. Los aportes se tratan como entradas previstas.</p>`;
+    }
+    function projectionPlot(projection){
+        return plot({title:'Patrimonio invertible · distribución simulada',nonnegative:true,labels:projection.table.map(item=>item.age),
+            series:[['P10','p10','#65829b'],['Mediana','median','#075aa3'],['P90','p90','#3995b0']].map(([name,key,color])=>({name,color,values:projection.table.map(item=>item[key])}))});
+    }
+    function depletion(plan,projection){const rows=projection.yearly,ret=rows.findIndex(row=>row.age>plan.retirementAge),ages=rows.map(row=>row.age);return `<h3>Consumo del ahorro y prestaciones</h3>${plot({title:'Patrimonio invertible final por edad (€)',labels:ages,series:[{name:'Patrimonio final',color:'#075aa3',values:rows.map(row=>row.ending)}],kind:'bar',highlight:ret})}${plot({title:'Flujo neto después de objetivos e impuestos (€)',labels:ages,series:[{name:'Flujo neto anual',color:'#65b8e5',values:rows.map(row=>row.income-row.spending+row.goals-row.tax)}],kind:'bar',highlight:ret})}<p class="note">La línea naranja marca el primer año con pensión (${e(plan.retirementAge)} años). Ambas series corresponden al escenario central; la pensión está incluida en ingresos desde la jubilación.</p>`;}
     function history(plan,analytics){const allocation=analytics.allocation(plan.modelSnapshot),products=analytics.productAllocation(plan.modelSnapshot),items=analytics.holdings(plan.modelSnapshot),historical=analytics.portfolio(plan.modelSnapshot,plan.priceSeries),currencies=[...new Set(items.map(item=>item.currency).filter(Boolean))];
         let html=`<h2>6. Distribución de activos</h2><div class="planning-pies">${pie('Asignación por categorías',allocation)}${pie('Asignación por productos',products)}</div>${table(['Categoría','Peso'],allocation.map(item=>[item.category,`${item.weight.toFixed(2)}%`]))}${table(['Producto','Identificador','Peso'],products.map(item=>[item.category,item.id,`${item.weight.toFixed(2)}%`]))}`;
         if(historical.reason)return html+`<p class="note">Análisis histórico pendiente: ${e(historical.reason)}</p>`;
@@ -78,11 +130,11 @@
             html+=`<h3>${e(record?.name||item.name)} · ${e(item.id)}</h3><p>${e(item.category)} · peso ${pct(item.weight)}${item.currency?' · '+e(item.currency):''}</p>`;
             html+=metrics?table(['Histórico propio','Resultado'],[['Periodo',`${dates[0]} a ${dates.at(-1)}`],['Rentabilidad anualizada',pct(metrics.cagr)],['Volatilidad anualizada',pct(metrics.volatility)],['Máxima caída',pct(metrics.drawdown)]]):'<p class="note">Histórico insuficiente para rentabilidad, volatilidad y drawdown.</p>';
             if(metrics)html+=plot({title:`Evolución · ${item.id} · base inicial 100`,labels:dates,series:[{name:item.name,color:'#075aa3',values:values.map(value=>value/values[0]*100)}]});
-            if(record){const peer=peers?PeerValue.compare(record,peers):null;html+=table(['Ranking por ISIN exacto','Fondo','Media peers'],[['Categoría',record.category||'—',record.category||'—'],['Score técnico',Number.isFinite(record.score)?record.score.toFixed(2):'—',Number.isFinite(peer?.meanScore)?peer.meanScore.toFixed(2):'—'],['Calidad',typeof QualityCore!=='undefined'?QualityCore.label(record.score):(Number.isFinite(record.score)&&record.score>=0&&record.score<=4?'★'.repeat(Math.floor(record.score)+1):'Sin clasificación'),'—'],['TER',Number.isFinite(record.ter)?`${record.ter.toFixed(2)}%`:'—',Number.isFinite(peer?.meanTer)?`${peer.meanTer.toFixed(2)}%`:'—'],['Peers comparables',peer?.count??'—','—']]);
-                if(Number.isFinite(record.score)&&Number.isFinite(record.ter))html+=qualityPlot(record,peers?.get(String(record.category||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase().replace(/\s+/g,' ')),peer);
-                html+='<p class="note">La calidad es una escala interna basada en el score del ranking. TER y score proceden del ranking importado; los peers se calculan en la categoría Morningstar correspondiente.</p>';
+            if(record){const peer=peers?PeerValue.compare(record,peers):null;html+=table(['Ranking por ISIN exacto','Fondo','Referencia peers'],[['Categoría',record.category||'—',record.category||'—'],['Calidad',stars(rating(record.score)),stars(rating(peer?.meanScore))],['TER',Number.isFinite(record.ter)?`${record.ter.toFixed(2)}%`:'—',Number.isFinite(peer?.meanTer)?`${peer.meanTer.toFixed(2)}%`:'—'],['Peers comparables',peer?.count??'—','—']]);
+                if(rating(record.score)&&Number.isFinite(record.ter)&&record.ter>=0)html+=qualityPlot(record,peers?.get(String(record.category||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase().replace(/\s+/g,' ')),peer);
+                html+='<p class="note">Las estrellas muestran la calidad en la escala interna de 1 a 5. La referencia de la categoría aplica la misma escala a la media de los peers. El TER procede del ranking importado.</p>';
             }else if(/^[A-Z]{2}[A-Z0-9]{10}$/.test(item.id))html+='<p class="note">ISIN no encontrado en el ranking cargado. Calidad y TER pendientes; no se asignan peers por aproximación.</p>';
             else html+='<p class="note">Ticker o índice: información histórica de precio disponible arriba; no se le atribuye score de fondos ni TER sin fuente verificable.</p>';
         }return html+(items.length?'':'<p>Selecciona una cartera para analizar productos.</p>')+note(plan,'productNotes');}
-    root.FinancialPlanningReport={balance,depletion,history,products,note};
+    root.FinancialPlanningReport={balance,depletion,depletionDate,objectives,projectionPlot,history,products,note};
 })(globalThis);

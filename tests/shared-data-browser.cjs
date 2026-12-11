@@ -122,13 +122,63 @@ const {chromium}=require('playwright');
   await page.locator('[data-plan-action="calculate"]').click();
   await page.waitForFunction(()=>document.querySelector('#planningStatus')?.textContent.includes('Simulación completada'));
   assert.match(await page.evaluate(()=>window.planningWorkerUrl),/^blob:/);
-  assert.equal(await page.evaluate(()=>window.planningWorkerPaths),2000);
+  assert.equal(await page.evaluate(()=>window.planningWorkerPaths),10000);
   await page.waitForFunction(()=>document.querySelector('#planningChart')?.data?.length===3);
   const workerMedian=await page.locator('#planningChart').evaluate(node=>node.data[1].y);
   await page.evaluate(()=>{window.Worker=class{constructor(){throw new DOMException('Workers disabled','SecurityError');}};});
   await page.locator('[data-plan-action="calculate"]').click();
   await page.waitForFunction(()=>document.querySelector('#planningStatus')?.textContent.includes('Simulación completada')&&document.querySelector('#planningChart')?.data?.length===3);
   assert.deepEqual(await page.locator('#planningChart').evaluate(node=>node.data[1].y),workerMedian);
+  // Same populated planning report in preview and PDF.
+  await page.evaluate(()=>{
+   const plan=[...FinancialPlanning.state.plans.values()].at(-1);
+   Object.assign(plan,{
+    age:60,retirementAge:65,horizonAge:70,asOf:'2026-12-11',
+    investableAssets:100000,netLaborIncome:0,netPension:0,annualSpending:0,
+    returnPct:0,riskPct:0,retirementReturnPct:0,retirementRiskPct:0,inflationPct:0,
+    withdrawalTaxPct:20,taxBasis:50000,balanceNotes:'Nota patrimonial de prueba',
+    goals:[
+     {name:'Primer objetivo',type:'withdrawal',amount:45000,startYear:1,endYear:1,frequency:'once',indexed:false},
+     {name:'Segundo objetivo',type:'withdrawal',amount:50000,startYear:1,endYear:1,frequency:'once',indexed:false}
+    ]
+   });
+   const series=Array.from({length:37},(_,i)=>({date:new Date(Date.UTC(2022,i,28)),price:100+i}));
+   loadedPortfolio={sourceLabel:'Maestro: cartera de prueba.xlsx',priceSource:'excel',entries:[{ticker:'ES0000000001',name:'Fondo de prueba',weight:1,assetClass:'RV'}],priceSeries:{ES0000000001:series},calculationSettings:{currency:'EUR',pricesInBase:true}};
+   fundUniverseState={records:[
+    {isin:'ES0000000001',name:'Fondo de prueba',category:'Categoría de prueba',ter:.4,score:4},
+    {isin:'ES0000000002',name:'Peer 2',category:'Categoría de prueba',ter:.7,score:2.5},
+    {isin:'ES0000000003',name:'Peer 3',category:'Categoría de prueba',ter:.8,score:3}
+   ]};
+   OverviewPanel.render();
+  });
+  assert.equal(await page.locator('[data-goal-field="endYear"]').count(),0);
+  assert.equal(await page.locator('[data-plan-field="age"]').getAttribute('required'),'');
+  assert.equal(await page.locator('[data-plan-field="liabilities"]').getAttribute('required'),null);
+  await page.locator('[data-plan-source]').selectOption('maestro');
+  assert.match(await page.locator('.planning-portfolio-source').innerText(),/cartera de prueba\.xlsx/);
+  await page.evaluate(()=>{
+   Object.assign([...FinancialPlanning.state.plans.values()].at(-1),{returnPct:0,riskPct:0,retirementReturnPct:0,retirementRiskPct:0,assumptionMode:'manual'});
+   OverviewPanel.render();
+  });
+  await page.locator('[data-plan-action="calculate"]').click();
+  await page.waitForFunction(()=>document.querySelector('#planningStatus')?.textContent.includes('Simulación completada'));
+  await page.locator('[data-plan-action="preview"]').click();
+  const report=page.frameLocator('#planningPreview iframe');
+  await report.getByText('Primer agotamiento del patrimonio en el escenario central').waitFor();
+  assert.match(await report.locator('body').innerText(),/2027 · año 1 del plan/);
+  assert.match(await report.locator('body').innerText(),/No se cubre íntegramente/);
+  assert.match(await report.locator('body').innerText(),/Nota patrimonial de prueba/);
+  assert.doesNotMatch(await report.locator('body').innerText(),/Score técnico/);
+  assert.equal(await report.locator('.planning-total td').first().evaluate(cell=>getComputedStyle(cell).backgroundColor),'rgb(27, 54, 93)');
+  assert.ok(await report.locator('body').evaluate(body=>body.scrollWidth<=body.ownerDocument.documentElement.clientWidth));
+  assert.ok(await report.getByAltText('Patrimonio invertible · distribución simulada').isVisible());
+  assert.ok(await report.getByAltText('Calidad frente a TER de Fondo de prueba').isVisible());
+  if(process.env.PLANNING_SCREENSHOT)await report.locator('body').screenshot({path:process.env.PLANNING_SCREENSHOT});
+  const planningDownload=page.waitForEvent('download');
+  await page.locator('[data-plan-action="pdf"]').click();
+  const planningPdf=await planningDownload;
+  assert.match(planningPdf.suggestedFilename(),/^Plan_financiero_.*\.pdf$/);
+  assert.equal(await planningPdf.failure(),null);
   const download=page.waitForEvent('download');
   await page.evaluate(()=>ReportDesign.downloadPdf('<html><body><h1>Informe sintético</h1><table><tr><td>Prueba</td><td>100 EUR</td></tr></table></body></html>','prueba-local.pdf'));
   const pdf=await download;assert.match(pdf.suggestedFilename(),/\.pdf$/);

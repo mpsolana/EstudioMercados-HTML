@@ -33,7 +33,7 @@ test('una simulación repetida con semilla fija reproduce percentiles; rechaza d
     const first=core.project(plan,{paths:100,seed:2026}),second=core.project(plan,{paths:100,seed:2026});
     assert.deepEqual(first,second);
     assert.ok(first.table.every(row=>row.p10<=row.median&&row.median<=row.p90));
-    assert.throws(()=>core.project({...plan,investableAssets:null}),/patrimonio financiero/);
+    assert.throws(()=>core.project({...plan,investableAssets:null}),/patrimonio financiero/i);
     assert.throws(()=>core.project({...plan,retirementAge:59}),/jubilación/);
 });
 
@@ -88,7 +88,7 @@ test('el Excel de un prospecto conserva identidad, origen y cartera sin exigir u
     assert.ok(saved.Sheets['Cartera propuesta']);
     const second=make();await second.view.handleChange({target:{matches:selector=>selector==='[data-plan-file]',files:[{name:'plan.xlsx',arrayBuffer:async()=>new ArrayBuffer(1)}]}},{accounts:[]},()=>{});
     const restored=[...second.view.state.plans.values()][0];
-    assert.equal(restored.sourceType,'prospect');assert.equal(restored.account,'');assert.equal(restored.clientName,'Prospecto prueba');assert.equal(restored.modelSource,'maestro');assert.equal(restored.modelSnapshot[0].weight,100);assert.equal(restored.caseNotes,'Caso documentado');assert.equal(restored.simulationModel,'bootstrap');assert.equal(restored.pricesInBase,true);assert.equal(restored.priceSeries.ES0000000001[1].price,101);assert.equal(JSON.stringify(restored.goals.map(g=>[g.startYear,g.endYear])),'[[1,17]]');
+    assert.equal(restored.sourceType,'prospect');assert.equal(restored.account,'');assert.equal(restored.clientName,'Prospecto prueba');assert.equal(restored.modelSource,'maestro');assert.equal(restored.modelSnapshot[0].weight,100);assert.equal(restored.caseNotes,'Caso documentado');assert.equal(restored.simulationModel,'bootstrap');assert.equal(restored.pricesInBase,true);assert.equal(restored.priceSeries.ES0000000001[1].price,101);assert.equal(JSON.stringify(restored.goals.map(g=>[g.startYear,g.endYear])),'[[1,1]]');
 });
 
 test('la cartera Yahoo se aplica solo tras verificar todos los tickers y mantiene su divisa',async()=>{
@@ -201,4 +201,21 @@ test('el remuestreo histórico conserva bloques mensuales y es reproducible',()=
     assert.ok(first.table.some((row,index)=>index>0&&Math.abs(row.p90-row.p10)>1));
     assert.match(core.validate({...plan,historicalReturns:returns.slice(0,12)}).join(' '),/24 retornos/);
     assert.match(core.validate({...plan,retirementReturnPct:2}).join(' '),/misma cartera/);
+});
+
+test('las retiradas tributan solo sobre la plusvalía y los objetivos se financian por orden',()=>{
+    const first={name:'Primera salida',type:'withdrawal',amount:45,startYear:1,frequency:'once',indexed:false};
+    const plan={...base,investableAssets:100,netLaborIncome:0,netPension:0,annualSpending:0,taxBasis:50,withdrawalTaxPct:20,goals:[first]};
+    const one=core.project(plan,{paths:12});
+    assert.ok(Math.abs(one.yearly[0].tax-5)<1e-8);
+    assert.equal(one.yearly[0].ending,50);
+    assert.equal(one.centralDepletion,null);
+    assert.equal(one.success,1);
+    const two=core.project({...plan,goals:[first,{...first,name:'Segunda salida',amount:50}]},{paths:12});
+    assert.equal(two.centralDepletion.year,1);
+    assert.equal(two.yearly[0].shortfall,5);
+    assert.deepEqual(two.objectives,[{index:0,central:true,probability:1},{index:1,central:false,probability:0}]);
+    assert.equal(core.project({...plan,withdrawalTaxPct:0},{paths:12}).yearly[0].ending,55);
+    assert.equal(core.project({...plan,taxBasis:110},{paths:12}).yearly[0].tax,0);
+    assert.match(core.validate({...plan,taxBasis:null}).join(' '),/Coste fiscal/);
 });

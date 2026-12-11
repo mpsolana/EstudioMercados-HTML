@@ -146,6 +146,9 @@ const ReportDesign = (() => {
             });
             doc.querySelectorAll('script,style,colgroup').forEach(el => el.remove());
             doc.body.querySelectorAll('*').forEach(el => { el.removeAttribute('style'); el.removeAttribute('width'); el.removeAttribute('height'); });
+            for(const [type,background,color] of [['group','#edf3f8','#294b68'],['subtotal','#34577c','#ffffff'],['total','#1b365d','#ffffff']]){
+                doc.querySelectorAll('.planning-statement .planning-'+type+' td').forEach(cell=>cell.setAttribute('style','background-color:'+background+';color:'+color+';font-weight:bold'));
+            }
             FinancialVisuals.quartiles.forEach((q,i)=>doc.querySelectorAll(`.q${i+1}`).forEach(el=>el.setAttribute('style',`background-color:${q.background};color:${q.color}`)));
             for (const [selector,color] of [['.report-good,.good',FinancialVisuals.colors.positive],['.report-bad,.bad',FinancialVisuals.colors.negative]]) doc.querySelectorAll(selector).forEach(el=>el.style.color=color);
             doc.querySelectorAll('.summary').forEach(summary => {
