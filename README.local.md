@@ -11,14 +11,14 @@ Si necesitas visualizar el catálogo en GP APP Mercados, carga Categorización y
 ## Primera carga
 
 1. Comprueba en OneDrive que tus carpetas corporativas han terminado de sincronizar. Marca las fuentes necesarias como disponibles en el dispositivo si utilizáis archivos solo en línea.
-2. En **Carga Datos**, pulsa **Vincular BBDD**, entra directamente en `SL_SLAM_DPTO_GDC - General/Comités/BBDD` y confirma **Seleccionar carpeta** en el selector de Chrome. Seleccionar su carpeta superior no incorpora los Excel de las subcarpetas.
-3. Pulsa **Vincular Control DNI** y selecciona `SL_SLAM_DPTO_GDC - General/Dia Dia GDC & Gestión Pasiva/Dia Dia`.
+2. En **Carga Datos**, pulsa **Vincular BBDD** y selecciona la carpeta sincronizada `SL_SLAM_DPTO_GDC - General`. En una sola selección se buscan los Excel de `Comités/BBDD`, Control DNI en `Dia Dia GDC & Gestión Pasiva/Dia Dia` y Traspaso Bloomberg en `Cuadro de Mando BI`.
+3. Si prefieres conectar fuentes por separado, puedes seleccionar `Comités/BBDD` directamente o usar **Vincular Control DNI** y **Elegir Excel Bloomberg**.
 4. Revisa los candidatos. Elige el Maestro que corresponda: puede haber varias plantillas válidas. Confirma que sus históricos están expresados en EUR únicamente si lo has verificado.
 5. Pulsa **Cargar selección**. Revisa las fechas de valoración y los tipos de cambio pendientes en **Archivos del panel patrimonial**, dentro de **Carga Datos**.
 
 Al vincular se muestra el progreso y el número de Excel encontrados y reconocidos. Vincular descubre y propone los archivos: los datos se incorporan al análisis después de pulsar **Cargar selección**. Si no se encuentra ningún Excel, se indica qué carpeta seleccionar. Un archivo no disponible en OneDrive se señala con su nombre y no impide revisar los demás; comprueba que esté descargado en el equipo y vuelve a revisar.
 
-Se reconocen las hojas y las columnas, aunque cambie el nombre del archivo. Los tipos compatibles son universo/ranking, fondos aprobados («Fondos de terceros…», con ISIN, Nombre y categoría), Maestro con pesos y precios, estados GDC y GICI, categorización, posiciones, saldos y Control DNI. El Control requiere su formato habitual de columnas y la hoja `Control DNI & TEST`. Los formatos desconocidos y los Excel temporales no se cargan. Solo se inspeccionan los archivos de primer nivel de las carpetas seleccionadas.
+Se reconocen las hojas y las columnas, aunque cambie el nombre del archivo. Los tipos compatibles son universo/ranking, fondos aprobados («Fondos de terceros…», con ISIN, Nombre y categoría), Maestro con pesos y precios, estados GDC y GICI, categorización, posiciones, saldos y Control DNI. El Control requiere su formato habitual de columnas y la hoja `Control DNI & TEST`. Los formatos desconocidos y los Excel temporales no se cargan. La búsqueda desde la carpeta general se limita a las rutas indicadas. En las selecciones individuales se revisan los archivos del primer nivel.
 
 ## Actualización y navegadores
 

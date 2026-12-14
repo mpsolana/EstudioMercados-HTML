@@ -30,12 +30,45 @@ const {chromium}=require('playwright');
     createWritable:async()=>{let staged;return {write:async data=>{staged=data.toBase64();},close:async()=>{await writeBloombergCopy(staged);window.bloombergWrites++;}};}
    };
    window.showOpenFilePicker=async()=>{window.bloombergPickerCount++;return [handle];};
-  },path.basename(file));
+   const sample=(name,sheet,rows)=>{
+    const book=XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet(rows),sheet);
+    return {kind:'file',getFile:async()=>new File([XLSX.write(book,{type:'array',bookType:'xlsx'})],name)};
+   };
+   const header=Array(65).fill(null),row=Array(65).fill(null);
+   header[2]='CUENTA (Inversis)';header[49]='PERFIL GESTION ID';row[1]='Cliente de prueba';row[2]='BLOOMBERG-TEST';row[49]='PRUDENTE';
+   const control=sample('Control GDC DNI.xlsx','Control DNI & TEST',[[],[],header,row]);
+   const balance=sample('Saldos.xlsx','Sheet1',[['TRANSACTIONAL ACCOUNT','ACCOUNT','BALANCE','CURRENCY'],['CASH1','SUB1',20,'EUR']]);
+   const ignored={kind:'file',getFile:async()=>{window.unrelatedReads++;throw Error('Archivo ajeno');}};
+   const folder=(name,entries)=>({kind:'directory',name,queryPermission:async()=> 'granted',
+    getDirectoryHandle:async key=>{const entry=entries[key];if(entry?.kind==='directory')return entry;throw new DOMException('No existe','NotFoundError');},
+    getFileHandle:async key=>{const entry=entries[key];if(entry?.kind==='file')return entry;throw new DOMException('No existe','NotFoundError');},
+    async *entries(){yield* Object.entries(entries);}
+   });
+   window.unrelatedReads=0;window.bbddPickerCount=0;
+   window.showDirectoryPicker=async options=>{
+    if(options.mode!=='read')throw Error('La vinculación debe solicitar lectura');
+    window.bbddPickerCount++;
+    return folder('SL_SLAM_DPTO_GDC - General',{
+     'Comités':folder('Comités',{'BBDD':folder('BBDD',{'Saldos.xlsx':balance})}),
+     'Dia Dia GDC & Gestión Pasiva':folder('Dia Dia GDC & Gestión Pasiva',{'Dia Dia':folder('Dia Dia',{'Control GDC DNI.xlsx':control,'Otro archivo.xlsx':ignored})}),
+     'Cuadro de Mando BI':folder('Cuadro de Mando BI',{[name]:{...handle,kind:'file'},'Otro archivo.xlsx':ignored}),
+     'Otros':folder('Otros',{'Control DNI histórico.xlsx':ignored})
+    });
+   };
+  },process.env.GP_UNIFIED_BBDD?'Traspaso Bloomberg.xlsx':path.basename(file));
   await page.locator('#section-btn-carga').click();
-  await page.getByRole('button',{name:'Elegir Excel Bloomberg'}).click();
+  if(process.env.GP_UNIFIED_BBDD)await page.getByRole('button',{name:'Vincular BBDD',exact:true}).click();
+  else await page.getByRole('button',{name:'Elegir Excel Bloomberg'}).click();
   await page.waitForFunction(()=>!SharedData.state.busy&&SharedData.state.selection.bloomberg);
   await page.getByRole('button',{name:'Cargar selección'}).click();
   await page.waitForFunction(()=>!SharedData.state.busy&&OverviewPanel.state.bloomberg);
+  if(process.env.GP_UNIFIED_BBDD){
+   assert.deepEqual(await page.evaluate(()=>[SharedData.state.loaded.bloomberg.path,SharedData.state.loaded.control.path,OverviewPanel.state.clients.length,OverviewPanel.state.balances.length,unrelatedReads,bbddPickerCount]),[['Cuadro de Mando BI'],['Dia Dia GDC & Gestión Pasiva','Dia Dia'],1,1,0,1]);
+   await page.getByRole('button',{name:'Actualizar',exact:true}).click();
+   await page.waitForFunction(()=>!SharedData.state.busy&&SharedData.state.notice.startsWith('Revisión completada'));
+   assert.equal(await page.evaluate(()=>unrelatedReads),0);
+  }
   const setup=await page.evaluate(async useReal=>{
    const source=OverviewPanel.state.bloomberg;
    const known=[...source.metrics].find(([,metrics])=>BloombergPositions.fields.every(([key])=>Number.isFinite(metrics[key])))?.[0];
@@ -72,7 +105,7 @@ const {chromium}=require('playwright');
    const book=XLSX.read(bytes,{type:'array'});
    return {changed,expected,writes:bloombergWrites,pickers:bloombergPickerCount,permissions:bloombergPermissions,values:expected.map(address=>book.Sheets.posis[address].v),missing,queued:missing.every(isin=>OverviewPanel.state.bloomberg.queued.has(isin)),repeat:BloombergPositions.additions(book,missing).cells.length};
   });
-  assert.equal(saved.pickers,1);assert.equal(saved.permissions,1);
+  assert.equal(saved.pickers,process.env.GP_UNIFIED_BBDD?0:1);assert.equal(saved.permissions,1);
   assert.match(await page.locator('[data-bloomberg-status]').innerText(),new RegExp('posis!'+saved.expected.join(':')));
   assert.equal(saved.writes,1);assert.deepEqual(saved.values.sort(),saved.missing.sort());assert.equal(saved.queued,true);assert.equal(saved.repeat,0);
   assert.equal(saved.changed.length,1);assert.match(saved.changed[0],/^xl\/worksheets\/sheet\d+\.xml$/);

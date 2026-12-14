@@ -1,6 +1,6 @@
 const SharedData=(()=>{
  'use strict';
- const core=SharedDataCore,state={sources:new Map(),candidates:[],selection:{},explicit:new Set(),loaded:{},busy:false,notice:'1. Vincula directamente Comités/BBDD. 2. Revisa los Excel detectados. 3. Pulsa «Cargar selección» para incorporarlos al programa.',batch:'',masterEur:false};
+ const core=SharedDataCore,state={sources:new Map(),candidates:[],selection:{},explicit:new Set(),loaded:{},busy:false,notice:'Selecciona «SL_SLAM_DPTO_GDC - General» en «Vincular BBDD» para buscar también Control DNI y Traspaso Bloomberg. Luego revisa los archivos y pulsa «Cargar selección».',batch:'',masterEur:false};
  let host, manualSource;
  window.SharedWorkbookCache ||= new WeakMap();
  const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -12,7 +12,7 @@ const SharedData=(()=>{
  function scanResult(source){
   const items=state.candidates.filter(item=>item.source===source),recognized=items.filter(item=>item.role).length,failed=items.filter(item=>item.error).length;
   if(!items.length&&source==='bloomberg')return 'Selecciona el archivo Traspaso Bloomberg.xlsx.';
-  if(!items.length)return `No se han encontrado Excel .xlsx o .xls directamente en esta carpeta. Selecciona ${source==='control'?'Dia Dia GDC & Gestión Pasiva/Dia Dia':'Comités/BBDD'}, no una carpeta superior: no se recorren subcarpetas.`;
+  if(!items.length)return `No se han encontrado Excel .xlsx o .xls directamente en esta carpeta. Selecciona ${source==='control'?'Dia Dia GDC & Gestión Pasiva/Dia Dia':'Comités/BBDD o la carpeta general de GDC'}.`;
   if(!recognized)return `${items.length} Excel encontrados, ninguno reconocido.${failed?` ${failed} no se pudieron leer; consulta el detalle inferior.`:' Consulta los formatos no compatibles en el detalle inferior.'}`;
   return `${items.length} Excel encontrados · ${recognized} ${recognized===1?'reconocido':'reconocidos'}${failed?` · ${failed} no se pudieron leer`:''}. Revisa los desplegables y pulsa «Cargar selección» para incorporarlos al programa.`;
  }
@@ -54,10 +54,10 @@ const SharedData=(()=>{
    ${state.candidates.length?`<div class="shared-data-table"><table><thead><tr><th>Datos</th><th>Archivo a cargar</th><th>Modificado en este equipo¹</th><th>Estado</th></tr></thead><tbody>${core.order.filter(role=>groups[role].length).map(role=>{
     const options=groups[role],item=options.find(row=>row.id===state.selection[role]),loaded=state.loaded[role];
     const status=item?(core.sameVersion(item,loaded)?'Cargado · '+loaded.sha256.slice(0,10):'Pendiente de cargar'):'Elige un archivo';
-    return `<tr><th>${esc(core.roles[role])}</th><td><select aria-label="${esc(core.roles[role])}" data-role="${role}"><option value="">${options.length>1?'Varios candidatos: selecciona uno':'No cargar'}</option>${options.map(row=>`<option value="${esc(row.id)}" ${row.id===state.selection[role]?'selected':''}>${esc(row.file.name)} (${row.source==='control'?'Control DNI':row.source==='bloomberg'?'Bloomberg':'BBDD'})</option>`).join('')}</select></td><td>${item?esc(stamp(item.file.lastModified)):'—'}</td><td>${esc(status)}</td></tr>`;
+    return `<tr><th>${esc(core.roles[role])}</th><td><select aria-label="${esc(core.roles[role])}" data-role="${role}"><option value="">${options.length>1?'Varios candidatos: selecciona uno':'No cargar'}</option>${options.map(row=>`<option value="${esc(row.id)}" ${row.id===state.selection[role]?'selected':''}>${esc(row.file.name)} (${esc(row.path?.join('/')||(row.source==='control'?'Control DNI':row.source==='bloomberg'?'Bloomberg':'BBDD'))})</option>`).join('')}</select></td><td>${item?esc(stamp(item.file.lastModified)):'—'}</td><td>${esc(status)}</td></tr>`;
    }).join('')}</tbody></table></div>`:''}
    <label class="shared-data-confirm"><input type="checkbox" id="sharedMasterEur" ${state.masterEur?'checked':''}> Si cargo el Maestro, confirmo que todos sus históricos están expresados en EUR.</label>
-   <details><summary>Cómo se reconocen los archivos y cómo actualizar</summary><p>Se revisan hojas y cabeceras: Ranking Completo (ISIN, Name, Score), Fondos de terceros (ISIN, Nombre y categoría), Maestro (pesos y precios), estados GDC/GICI, Categorización, posiciones (cuenta, ISIN y contravalor EUR), saldos (cuenta, divisa y saldo) y Control DNI (cuenta y perfil en sus columnas habituales). El nombre orienta; no sustituye la validación del formato.</p><p>Selecciona <strong>Comités/BBDD</strong> y, por separado, <strong>Dia Dia GDC &amp; Gestión Pasiva/Dia Dia</strong>. Solo se leen los Excel de primer nivel, sin subcarpetas ni archivos temporales. Los botones «Guardar cambios» y «Actualizar archivo de origen» escriben únicamente tras obtener permiso de escritura. Los formatos desconocidos se omiten y se indican abajo.</p><p>¹ La fecha de modificación no es la fecha financiera del contenido. Comprueba que OneDrive ha terminado de sincronizar antes de revisar cambios. Si aparece más de un archivo del mismo tipo, elige el válido; no se decide por la fecha del nombre.</p><p>«Actualizar» vuelve a leer las carpetas vinculadas, pero no sustituye el análisis. Pulsa «Cargar selección» para aplicar lo elegido. Si tu navegador usa selección manual, vuelve a seleccionar los archivos para actualizar. El permiso y la selección duran esta sesión. El identificador SHA-256 permite comparar la misma copia entre compañeros; no certifica que SharePoint esté sincronizado.</p><p>Los saldos en otras divisas requieren los tipos de cambio del panel. Los cambios hechos dentro de la aplicación siguen en memoria y se guardan mediante las exportaciones existentes. La publicación compartida de parametrizaciones se incorporará en una fase posterior.</p></details>
+   <details><summary>Cómo se reconocen los archivos y cómo actualizar</summary><p>Se revisan hojas y cabeceras: Ranking Completo (ISIN, Name, Score), Fondos de terceros (ISIN, Nombre y categoría), Maestro (pesos y precios), estados GDC/GICI, Categorización, posiciones (cuenta, ISIN y contravalor EUR), saldos (cuenta, divisa y saldo) y Control DNI (cuenta y perfil en sus columnas habituales). El nombre orienta; no sustituye la validación del formato.</p><p>Para detectar las tres fuentes en un paso, vincula <strong>SL_SLAM_DPTO_GDC - General</strong>. Se revisan los Excel de <strong>Comités/BBDD</strong> y se buscan Control DNI en <strong>Dia Dia GDC &amp; Gestión Pasiva/Dia Dia</strong> y Traspaso Bloomberg en <strong>Cuadro de Mando BI</strong>. Puedes seguir vinculando <strong>Comités/BBDD</strong> por separado. Los botones «Guardar cambios» y «Actualizar archivo de origen» escriben únicamente tras obtener permiso de escritura. Los formatos desconocidos se omiten y se indican abajo.</p><p>¹ La fecha de modificación no es la fecha financiera del contenido. Comprueba que OneDrive ha terminado de sincronizar antes de revisar cambios. Si aparece más de un archivo del mismo tipo, elige el válido; no se decide por la fecha del nombre.</p><p>«Actualizar» vuelve a leer las carpetas vinculadas, pero no sustituye el análisis. Pulsa «Cargar selección» para aplicar lo elegido. Si tu navegador usa selección manual, vuelve a seleccionar los archivos para actualizar. El permiso y la selección duran esta sesión. El identificador SHA-256 permite comparar la misma copia entre compañeros; no certifica que SharePoint esté sincronizado.</p><p>Los saldos en otras divisas requieren los tipos de cambio del panel. Los cambios hechos dentro de la aplicación siguen en memoria y se guardan mediante las exportaciones existentes. La publicación compartida de parametrizaciones se incorporará en una fase posterior.</p></details>
    ${state.batch?`<p class="shared-data-version">Última carga completa desde carpetas: ${esc(state.batch)}. Las importaciones manuales posteriores pueden modificar el análisis.</p>`:''}
    ${state.candidates.some(row=>!row.role)?`<details ${state.candidates.some(row=>row.error)?'open':''}><summary>Archivos no reconocidos (${state.candidates.filter(row=>!row.role).length})</summary><p>${state.candidates.filter(row=>!row.role).map(row=>esc(row.file.name)+' · '+esc(row.error?row.reason:'Formato no compatible con las fuentes admitidas.')).join('<br>')}</p></details>`:''}
    <input type="file" id="sharedFiles" accept=".xls,.xlsx" multiple hidden><input type="file" id="sharedFolder" webkitdirectory multiple hidden><input type="file" id="sharedBloomberg" data-source="bloomberg" accept=".xlsx" hidden>`;
@@ -72,29 +72,65 @@ const SharedData=(()=>{
   if(!window.XLSX)throw Error('No está disponible la biblioteca para leer Excel. Descomprime el paquete completo y conserva la carpeta assets junto a local.html.');
   if(!globalThis.crypto?.subtle)throw Error('Chrome no permite verificar archivos en esta página. Abre local.html desde la carpeta descomprimida de tu equipo.');
   const next=[];
-  const eligible=Array.from(files).filter(file=>core.eligible(file.name));
-  for(const [index,file] of eligible.entries()){
-   const id=source+'/'+file.name;
+  const eligible=Array.from(files,item=>item.file?item:{file:item,path:[]}).filter(item=>core.eligible(item.file.name));
+  for(const [index,{file,path,hint}] of eligible.entries()){
+   const id=[source,...path,file.name].join('/');
    announce(`Revisando Excel ${index+1}/${eligible.length}: ${file.name}…`);await paint();
    try{
     if(file.readError)throw file.readError;
     const buffer=await timed(file.arrayBuffer(),'La lectura está tardando demasiado. Comprueba que el Excel esté descargado en OneDrive y vuelve a intentarlo.'),sha256=await digest(buffer),previous=state.candidates.find(item=>item.id===id&&item.sha256===sha256);
-    if(previous){next.push({...previous,file});continue;}
+    if(previous){next.push({...previous,file,path});continue;}
     const book=XLSX.read(buffer,{type:'array',sheetRows:12}),role=core.classify(summary(book),file.name);
-    next.push({id,source,file,sha256,role:source==='bloomberg'&&role!=='bloomberg'?null:role});
-   }catch(error){next.push({id,source,file,role:null,error:true,reason:readError(error)});}
+    const expected=hint||(source==='bloomberg'?'bloomberg':null);
+    next.push({id,source,file,path,sha256,role:expected&&role!==expected?null:role});
+   }catch(error){next.push({id,source,file,path,role:null,error:true,reason:readError(error)});}
   }
   state.candidates=[...state.candidates.filter(row=>row.source!==source),...next];
   const groups=core.group(state.candidates);
   for(const role of core.order){const options=groups[role];if(state.explicit.has(role)&&state.selection[role]==='')continue;if(options.length>1&&!state.explicit.has(role))state.selection[role]='';else if(!options.some(item=>item.id===state.selection[role])){state.explicit.delete(role);state.selection[role]=options.length===1?options[0].id:'';}}
  }
- async function directoryFiles(handle){
-  announce(`Buscando Excel en «${handle.name}»…`);await paint();
-  if(await handle.queryPermission({mode:'read'})!=='granted'&&await handle.requestPermission({mode:'read'})!=='granted')throw Error('Permiso de lectura denegado. Vuelve a vincular la carpeta.');
-  const files=[];for await(const [name,entry] of handle.entries())if(entry.kind==='file'&&core.eligible(name)){
+ const corporateRoot='SL_SLAM_DPTO_GDC - General';
+ const corporateFolders=[
+  {path:['Comités','BBDD']},
+  {path:['Dia Dia GDC & Gestión Pasiva','Dia Dia'],role:'control',matches:name=>/\bcontrol\b.*\bdni\b/.test(core.key(name))},
+  {path:['Cuadro de Mando BI'],role:'bloomberg',matches:name=>/\btraspasos? bloomberg\b/.test(core.key(name))}
+ ];
+ async function subdirectory(handle,path){
+  for(const name of path)handle=await handle.getDirectoryHandle(name);
+  return handle;
+ }
+ async function directoryFiles(handle,{path=[],role,matches=()=>true,hint=role}={}){
+  announce(`Buscando Excel en «${path.join('/')||handle.name}»…`);await paint();
+  const files=[];
+  for await(const [name,entry] of handle.entries())if(entry.kind==='file'&&core.eligible(name)&&matches(name)){
    announce(`Accediendo a ${name}…`);await paint();
-   try{files.push(await timed(entry.getFile(),'No se pudo acceder al Excel a tiempo. Comprueba que OneDrive lo tenga descargado.'));}catch(error){files.push({name,readError:error});}
-  }return files;
+   try{files.push({file:await timed(entry.getFile(),'No se pudo acceder al Excel a tiempo. Comprueba que OneDrive lo tenga descargado.'),path,hint});}
+   catch(error){files.push({file:{name,readError:error},path,hint});}
+  }
+  return files;
+ }
+ async function linkedFiles(source,handle){
+  if(await handle.queryPermission({mode:'read'})!=='granted'&&await handle.requestPermission({mode:'read'})!=='granted')throw Error('Permiso de lectura denegado. Vuelve a vincular la carpeta.');
+  if(source!=='bbdd'||typeof handle.getDirectoryHandle!=='function')return directoryFiles(handle);
+  const folders=[];
+  for(const folder of corporateFolders){
+   try{folders.push({folder,directory:await subdirectory(handle,folder.path)});}
+   catch(error){if(!['NotFoundError','TypeMismatchError'].includes(error.name))throw error;}
+  }
+  if(!folders.length&&core.key(handle.name)!==core.key(corporateRoot))return directoryFiles(handle);
+  const files=[];
+  for(const {folder,directory} of folders)files.push(...await directoryFiles(directory,folder));
+  return files;
+ }
+ function manualFiles(source,files,rootName){
+  const paths=files.map(file=>({file,path:file.webkitRelativePath.split('/').slice(1,-1)}));
+  const match=path=>corporateFolders.find(folder=>folder.path.length===path.length&&folder.path.every((part,index)=>core.key(part)===core.key(path[index])));
+  const useCorporatePaths=source==='bbdd'&&(core.key(rootName)===core.key(corporateRoot)||paths.some(item=>match(item.path)));
+  if(!useCorporatePaths)return paths.filter(item=>!item.path.length);
+  return paths.flatMap(item=>{
+   const folder=match(item.path);
+   return folder&&(!folder.matches||folder.matches(item.file.name))?[{...item,hint:folder.role}]:[];
+  });
  }
  async function pick(source){
   if(typeof window.showDirectoryPicker!=='function'){pickManual(source);return;}
@@ -110,7 +146,7 @@ const SharedData=(()=>{
    return;
   }
   await run(async()=>{
-   try{await scan(source,await directoryFiles(handle));}
+   try{await scan(source,await linkedFiles(source,handle));}
    catch(error){manualSource=source;throw Error(readError(error)+' También puedes elegir la carpeta para lectura.');}
    manualSource=null;
    state.sources.set(source,{name:handle.name,handle});state.notice=scanResult(source);
@@ -145,13 +181,13 @@ const SharedData=(()=>{
  }
  async function candidateHandle(item){
   const source=state.sources.get(item.source);
-  if(source?.handle)return source.handle.getFileHandle(item.file.name);
+  if(source?.handle){const folder=await subdirectory(source.handle,item.path||[]);return folder.getFileHandle(item.file?.name||item.name);}
   return source?.fileHandle??null;
  }
  async function run(action){if(state.busy)return;state.busy=true;state.notice='Revisando los archivos seleccionados…';render();await paint();try{await action();}catch(error){state.notice=readError(error);}finally{state.busy=false;render();}}
  async function refresh(){await run(async()=>{
   let manual=false;for(const [id,source] of state.sources){
-   if(source.handle)await scan(id,await directoryFiles(source.handle));
+   if(source.handle)await scan(id,await linkedFiles(id,source.handle));
    else if(source.fileHandle)await scan(id,[await source.fileHandle.getFile()]);
    else manual=true;
   }
@@ -165,7 +201,7 @@ const SharedData=(()=>{
   try{for(const item of selected.filter(item=>core.sameVersion(item,state.loaded[item.role]))){
    const loaded=state.loaded[item.role],source=state.sources.get(item.source),changed=loaded.id!==item.id||loaded.source!==item.source;
    const handle=source?.handle||source?.fileHandle?await candidateHandle(item):changed?null:loaded.handle;
-   Object.assign(loaded,{id:item.id,source:item.source,name:item.file.name,handle});if(changed&&state.saveResults)delete state.saveResults[item.role];
+   Object.assign(loaded,{id:item.id,source:item.source,name:item.file.name,path:item.path,handle});if(changed&&state.saveResults)delete state.saveResults[item.role];
   }}catch(error){announce(`No se ha podido actualizar el vínculo del origen: ${readError(error)}`);return;}
   if(selected.length&&!chosen.length){announce('Todos los archivos elegidos ya están cargados con esta misma versión. Vínculos de origen actualizados; no se repite el análisis.');renderScoringDataStatus();if(typeof GdcModel!=='undefined')GdcModel.renderSaveStatus();return;}
   if(!chosen.length){state.notice='Selecciona al menos un archivo reconocido.';render();return;}
@@ -206,7 +242,7 @@ const SharedData=(()=>{
       OverviewPanel.render();
      }
      });
-     if(state.saveResults)delete state.saveResults[item.role];state.loaded[item.role]={sha256:item.sha256,name:item.file.name,id:item.id,source:item.source,handle,at:Date.now(),...(item.role==='categories'?{rfKeys:rfKeys(book)}:{})};completed++;
+     if(state.saveResults)delete state.saveResults[item.role];state.loaded[item.role]={sha256:item.sha256,name:item.file.name,id:item.id,source:item.source,path:item.path,handle,at:Date.now(),...(item.role==='categories'?{rfKeys:rfKeys(book)}:{})};completed++;
     }catch(error){delete state.loaded[item.role];throw Error(`Carga incompleta: ${completed}/${staged.length} archivos aplicados. Falló ${core.roles[item.role]}. ${error.message} Revisa los datos antes de analizar.`);}finally{window.SharedWorkbookCache.delete(item.file);}
    }
    state.batch=`${stamp(Date.now())} · ${completed} archivos actualizados · ${(await digest(new TextEncoder().encode(core.order.filter(role=>state.loaded[role]).map(role=>role+':'+state.loaded[role].sha256).join('\n')))).slice(0,16)}`;
@@ -240,7 +276,7 @@ const SharedData=(()=>{
   const loaded=state.loaded[role];if(!loaded)throw Error(`Carga primero ${core.roles[role]} desde su Excel de origen.`);
   let handle=loaded.handle;
   // OneDrive may replace the underlying file: resolve the current entry in the linked folder.
-  const directory=state.sources.get(loaded.source)?.handle;if(directory)handle=await directory.getFileHandle(loaded.name);
+  const directory=state.sources.get(loaded.source)?.handle;if(directory)handle=await candidateHandle(loaded);
   if(!handle&&role==='bloomberg')throw Error('Esta copia se cargó solo para lectura. Pulsa «Elegir Excel Bloomberg» en BBDD compartidas y después «Cargar selección» para vincular el archivo. Usa Chrome o Edge si el navegador no ofrece vinculación.');
   // File selection and write permission happen in the user's Save click.
   if(!handle){if(!window.showOpenFilePicker)throw Error('Este navegador no permite sobrescribir el origen. Usa Chrome o Edge con una carpeta vinculada; puedes seguir descargando una copia.');[handle]=await window.showOpenFilePicker({multiple:false,types:[{description:'Excel de origen',accept:{'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':['.xlsx']}}]});}
@@ -356,7 +392,7 @@ const SharedData=(()=>{
    if(!['sharedFiles','sharedFolder','sharedBloomberg'].includes(event.target.id))return;
    const input=event.target,source=input.dataset.source||'bbdd';
    const selected=[...input.files],name=selected[0]?.webkitRelativePath?.split('/')[0]||'Archivos elegidos';
-   const files=selected.filter(file=>!file.webkitRelativePath||file.webkitRelativePath.split('/').length===2);
+   const files=manualFiles(source,selected,name);
    if(!selected.length){announce('Selección cancelada. Puedes volver a vincular la carpeta.');return;}
    run(async()=>{
     await scan(source,files);
