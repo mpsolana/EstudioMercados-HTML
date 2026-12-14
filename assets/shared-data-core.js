@@ -1,4 +1,4 @@
-(function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.SharedDataCore=api;})(typeof globalThis!=='undefined'?globalThis:this,()=>{
+(function(root,factory){const api=factory(root.OverviewCore||require('./overview-core.js'));if(typeof module==='object'&&module.exports)module.exports=api;else root.SharedDataCore=api;})(typeof globalThis!=='undefined'?globalThis:this,overview=>{
  'use strict';
  const key=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\+/g,' plus ').replace(/%/g,' pct ').replace(/[^a-z0-9]+/g,' ').trim();
  const roles={universe:'Universo de fondos',approved:'Fondos aprobados · Fondos de terceros',master:'Maestro de cartera',gdc:'Cartera modelo GDC',gici:'Cartera modelo GICI',categories:'Categorización',positions:'Posiciones',balances:'Saldos',control:'Clientes · Control DNI',bloomberg:'Traspaso Bloomberg'};
@@ -15,8 +15,8 @@
   if(control&&key(control.rows?.[2]?.[2]).includes('cuenta')&&key(control.rows?.[2]?.[49]).includes('perfil'))return 'control';
   if(headers(named('Ranking Completo'),[['ISIN'],['Name'],['Score']]))return 'universe';
   if(headers(named('Categorización'),[['ISIN'],['Tipo Activo'],['TIPO ACTIVO +']]))return 'categories';
-  if(any([['TRANSACTIONAL ACCOUNT'],['BALANCE'],['CURRENCY']]))return 'balances';
-  if(any([['ISIN'],['INSTRUMENT','Instrumento','Security Name'],['INVERSIS ACCOUNT NUMBER','ACCOUNT'],['DIV INSTITUTION COUNTER VALUE','Contravalor EUR']]))return 'positions';
+  if(any(overview.balanceHeaders))return 'balances';
+  if(any([...overview.positionHeaders,overview.positionColumns.account,overview.positionColumns.eur]))return 'positions';
   if(['weights','pesos','cartera scoring','cartera individual','cartera'].some(name=>headers(named(name),[['ticker','ISIN'],['weight','peso','pesos']]))&&['prices','precios','posis','historico','historicos','nav'].some(named))return 'master';
   if((key(fileName).startsWith('fondos de terceros')||sheets.some(sheet=>['fondos','aprobados','terceros'].includes(key(sheet.name))))&&any([['ISIN'],['Nombre'],['Categoría SL','Nombre de la Categoría','Grupo Gestora']]))return 'approved';
   return null;

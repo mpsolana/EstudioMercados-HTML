@@ -28,8 +28,8 @@ const {chromium}=require('playwright');
    const row=Array(65).fill(null);row[1]='Cliente sintético';row[2]='ACCT1';row[49]='EQUILIBRADO';row[55]='GDC';row[60]='TEST';
    await SharedData.scan('control',[file('Control.xlsx',{'Control DNI & TEST':[[],[],header,row]})]);
    await SharedData.scan('bbdd',[
-    file('Posis.xlsx',{Sheet1:[['ISIN','INSTRUMENT','ACCOUNT','DIV INSTITUTION COUNTER VALUE'],['ES0000000001','Fondo sintético','ACCT1',1000]]}),
-    file('Saldos.xlsx',{Sheet1:[['TRANSACTIONAL ACCOUNT','ACCOUNT','BALANCE','CURRENCY'],['CASH1','SUB1',200,'EUR']]})
+    file('Posis.xlsx',{Sheet1:[['Código ISIN','Nombre del instrumento','Número de cuenta Inversis','Contravalor en EUR','Tipo de saldo','Tipo de producto'],['ES0000000001','Fondo sintético','ACCT1',1000,'CONTADO','Fondos de inversión'],['ES0000000002','Fondo bloqueado','ACCT1',500,'BLOCKED','Fondos de inversión'],['ES0000000003','Fondo inmovilizado','ACCT1',900,'Bloqueado','Fondos de inversión']]}),
+    file('Saldos.xlsx',{Sheet1:[['Cuenta transaccional','Subcuenta','Saldo','Divisa'],['CASH1','SUB1','200,00','EUR']]})
    ]);
   });
   // Refresh re-renders candidates without replacing active financial data.
@@ -38,6 +38,8 @@ const {chromium}=require('playwright');
   await page.waitForFunction(()=>SharedData.state.notice.startsWith('Carga completada'));
   assert.equal(await page.evaluate(()=>OverviewPanel.state.clients.length),1);
   assert.equal(await page.evaluate(()=>OverviewPanel.state.positions.length),1);
+  assert.equal(await page.evaluate(()=>aggregatePositionsState.rows.length),1);
+  assert.match(await page.locator('#aggregatePositionsStatus').textContent(),/2 filas bloqueadas/);
   assert.equal(await page.evaluate(()=>OverviewPanel.state.balances.length),1);
   assert.equal(await page.evaluate(()=>Object.keys(SharedData.state.loaded).length),3);
   assert.ok(await page.evaluate(()=>SharedData.state.batch.length>10));

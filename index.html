@@ -847,7 +847,7 @@
                         <div class="min-w-0 border border-slate-200 bg-slate-50 p-3">
                             <div class="text-[11px] uppercase font-bold text-slate-500">Posiciones</div>
                             <div id="scoringDataStatus-positions" role="status" aria-live="polite" class="text-sm font-bold text-slate-800 mt-2 break-words">Pendiente</div>
-                            <p class="text-xs text-slate-500 mt-3">Se excluyen automáticamente las posiciones con balance type «inmovilizado». El scoring agregado analiza fondos no cotizados.</p>
+                            <p class="text-xs text-slate-500 mt-3">Se excluyen automáticamente las posiciones con balance type «bloqueado» o «inmovilizado». El scoring agregado analiza fondos no cotizados.</p>
                             <label class="inline-flex items-center gap-1 mt-3 px-3 py-2 bg-blue-700 text-white rounded text-xs font-bold cursor-pointer">
                                 <i class="fa-solid fa-file-import" aria-hidden="true"></i>Subir archivo
                                 <input id="aggregatePositionsFileInput" type="file" accept=".xlsx,.xls,.html,.htm" multiple hidden style="display:none" onchange="importScoringData('positions', this.files, importAggregatePositionsFile)">
@@ -5443,18 +5443,18 @@
                     workbook = await readWorkbook(file);
                     const categorySheet = findSheet(workbook, ['Categorización', 'Categorizacion']);
                     const positionSheets = workbook.SheetNames.filter(name => name !== categorySheet);
-                    rows = bestRowsByDetectedHeader({ ...workbook, SheetNames: positionSheets }, [['isin', 'codigo isin', 'security code'], ['instrument', 'instrumento', 'nombre instrumento', 'security name']]);
+                    rows = bestRowsByDetectedHeader({ ...workbook, SheetNames: positionSheets }, OverviewCore.positionHeaders);
                 } catch (e) {
                     console.warn('aggregate positions workbook parse failed', e);
                 }
                 if (!rows.length) {
                     const primaryText = await readText(file);
-                    rows = htmlTextRowsByDetectedHeader(primaryText, [['isin', 'codigo isin', 'security code'], ['instrument', 'instrumento', 'nombre instrumento', 'security name']]);
+                    rows = htmlTextRowsByDetectedHeader(primaryText, OverviewCore.positionHeaders);
                     if (!rows.length && isExcelHtmlFrameset(primaryText)) {
                         const linkedName = excelFramesetSheetName(primaryText);
                         const sheetFile = findLinkedExcelHtmlFile(files, linkedName);
                         if (sheetFile) {
-                            rows = htmlTextRowsByDetectedHeader(await readText(sheetFile), [['isin', 'codigo isin', 'security code'], ['instrument', 'instrumento', 'nombre instrumento', 'security name']]);
+                            rows = htmlTextRowsByDetectedHeader(await readText(sheetFile), OverviewCore.positionHeaders);
                             parseNotice = `Hoja real leida desde ${sheetFile.name}.`;
                         } else {
                             parseNotice = linkedName
@@ -5463,7 +5463,9 @@
                         }
                     }
                 }
-                const activeRows = rows.filter(row => !/^(inmovilizad[oa]s?|immobili[sz]ed|immobili[sz]ation)$/i.test(String(looseRowValue(row, ['BALANCE TYPE', 'Tipo saldo', 'Tipo balance']) || '').trim()));
+                const activeRows = rows.filter(row => !OverviewCore.blockedPosition(row));
+                const excluded = rows.length-activeRows.length;
+                if(excluded)parseNotice=[parseNotice,`${excluded} filas bloqueadas o inmovilizadas excluidas.`].filter(Boolean).join(' ');
                 const parsed = parseAggregatePositionRows(activeRows);
                 aggregatePositionsState = aggregateFundPositions(parsed, file.name);
                 OverviewPanel.capturePositions(activeRows, file.name);
@@ -5472,7 +5474,7 @@
                 aggregatePositionsState.notice = parseNotice;
                 aggregateScoringResults = [];
                 if (status) status.innerText = aggregatePositionsState.aggregated.length
-                    ? `${aggregatePositionsState.rows.length} posiciones filtradas · ${aggregatePositionsState.aggregated.length} ISIN únicos agregados (${file.name}). El analisis usara solo estos ISIN únicos.`
+                    ? `${aggregatePositionsState.rows.length} posiciones filtradas · ${aggregatePositionsState.aggregated.length} ISIN únicos agregados (${file.name}). El analisis usara solo estos ISIN únicos. ${parseNotice}`
                     : (parseNotice || 'Sin fondos detectados');
                 const scoringStatus = document.getElementById('aggregateScoringStatus');
                 if (scoringStatus) scoringStatus.innerText = aggregatePositionsState.aggregated.length ? 'Pendiente de analizar' : 'Sin ejecutar';
@@ -5630,13 +5632,13 @@
 
             function parseAggregatePositionRows(rows) {
                 return (rows || []).map(row => {
-                    const productType = String(looseRowValue(row, ['PRODUCT TYPE', 'Tipo producto', 'Product']) || '').trim();
-                    const assetType = String(looseRowValue(row, ['TYPE OF ASSET', 'Tipo activo', 'Asset Type']) || '').trim();
+                    const productType = String(OverviewCore.field(row, OverviewCore.positionColumns.product) || '').trim();
+                    const assetType = String(OverviewCore.field(row, OverviewCore.positionColumns.asset) || '').trim();
                     const typeText = `${productType} ${assetType}`;
                     const isin = normalizeIsin(looseRowValue(row, ['ISIN', 'Código ISIN', 'Security Code']));
-                    const name = String(looseRowValue(row, ['INSTRUMENT', 'Instrumento', 'Security Name', 'Nombre', 'Name']) || '').trim();
+                    const name = String(OverviewCore.field(row, [...OverviewCore.positionColumns.instrument,'Nombre','Name']) || '').trim();
                     const account = String(looseRowValue(row, ['ACCOUNT', 'Cliente', 'Cuenta', 'Investment Account']) || '').trim();
-                    const amount = parseRankingNumber(looseRowValue(row, ['DIV INSTITUTION COUNTER VALUE', 'Counter Value', 'Contravalor EUR', 'Contravalor', 'Valor efectivo', 'Market Value', 'MARKET VALUE']));
+                    const amount = parseRankingNumber(OverviewCore.field(row, [...OverviewCore.positionColumns.eur,'Counter Value','Contravalor','Valor efectivo','Market Value']));
                     const units = parseRankingNumber(looseRowValue(row, ['UNITS', 'Participaciones', 'Nominal Amount', 'NOMINAL AMOUNT']));
                     return { isin, name, productType, assetType, account, amount, units };
                 }).filter(r => {

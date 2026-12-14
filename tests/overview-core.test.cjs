@@ -90,6 +90,10 @@ test('look-through uses amounts and keeps missing or inconsistent currency expos
     assert.equal(Core.exposureMix({eurExpo:0,usdExpo:0,otherExpo:0}),null);
 });
 
+test('blocked positions are excluded consistently across language and status columns',()=>{
+    for(const row of [{'BALANCE TYPE':'BLOCKED'},{'Tipo de saldo':'Bloqueada'},{'Tipo balance':'INMOVILIZADO'},{'BALANCE TYPE':'SPOT',Estado:'Bloqueado'}])assert.equal(Core.blockedPosition(row),true);
+    for(const status of ['SPOT','CONTADO','AT MATURITY','RETIREMENT','REINVESTMENT'])assert.equal(Core.blockedPosition({'BALANCE TYPE':status}),false);
+});
 test('multicurrency balances join on transactional account and require each FX rate',()=>{
     const rows=Core.parseBalanceRows([
         {ACCOUNT:'EUR-SUB','TRANSACTIONAL ACCOUNT':'MAIN','CURRENCY':'EUR',BALANCE:100,'VALUE DATE':'2026-10-23'},

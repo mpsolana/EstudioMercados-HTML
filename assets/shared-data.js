@@ -33,8 +33,8 @@ const SharedData=(()=>{
   if(role==='gdc'||role==='gici')valid=ModelPortfolioCore.parseGrid(grid('Carteras Modelo')).length>0;
   if(role==='categories')valid=sheetRowsFromHeader(book,findSheet(book,['Categorización'])).some(row=>normalizeIsin(looseRowValue(row,['ISIN'])));
   if(role==='control')valid=grid('Control DNI & TEST').slice(3).some(row=>row[2]||row[60]);
-  if(role==='balances')valid=OverviewCore.parseBalanceRows(sheetRowsFromHeader(book,book.SheetNames[0]).map(row=>({...row,BALANCE:parseRankingNumber(row.BALANCE)}))).length>0;
-  if(role==='positions')valid=bestRowsByDetectedHeader(book,[['isin','codigo isin','security code'],['instrument','instrumento','nombre instrumento','security name']]).some(row=>normalizeIsin(looseRowValue(row,['ISIN','Código ISIN','Security Code'])));
+  if(role==='balances')valid=OverviewCore.parseBalanceRows(bestRowsByDetectedHeader(book,OverviewCore.balanceHeaders),parseRankingNumber).length>0;
+  if(role==='positions')valid=bestRowsByDetectedHeader(book,OverviewCore.positionHeaders).some(row=>normalizeIsin(OverviewCore.field(row,OverviewCore.positionColumns.isin)));
   if(role==='universe')valid=sheetRowsFromHeader(book,findSheet(book,['Ranking Completo']),8).some(row=>normalizeIsin(fundCol(row,['ISIN']))&&String(fundCol(row,['Name'])||'').trim());
   if(role==='approved')valid=book.SheetNames.some(name=>rowsByDetectedHeader(book.Sheets[name],['isin','nombre']).some(row=>normalizeIsin(looseRowValue(row,['ISIN']))&&String(looseRowValue(row,['Nombre'])||'').trim()));
   if(role==='master')valid=book.SheetNames.some(name=>parseFundPortfolioRows(sheetRows(book,name)).length>0);

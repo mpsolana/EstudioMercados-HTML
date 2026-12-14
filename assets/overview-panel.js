@@ -51,14 +51,14 @@ const OverviewPanel=(()=>{
     }
     function capturePositions(rows,fileName){
         state.cashOverrides.clear();state.selectedFund='';
-        const parsed=(rows||[]).filter(row=>!/^(inmovilizad[oa]s?|immobili[sz]ed|immobili[sz]ation)$/i.test(String(looseRowValue(row,['BALANCE TYPE','Tipo saldo','Tipo balance'])||'').trim())).map(row=>({
-            isin:normalizeIsin(looseRowValue(row,['ISIN','Código ISIN','Security Code','Ticker'])),
-            account:String(looseRowValue(row,['INVERSIS ACCOUNT NUMBER','Número cuenta Inversis','ACCOUNT','Cuenta','Investment Account'])||'').trim(),
+        const parsed=(rows||[]).filter(row=>!OverviewCore.blockedPosition(row)).map(row=>({
+            isin:normalizeIsin(OverviewCore.field(row,[...OverviewCore.positionColumns.isin,'Ticker'])),
+            account:String(OverviewCore.field(row,OverviewCore.positionColumns.account)||'').trim(),
             accountLabel:String(looseRowValue(row,['ACCOUNT','Cliente'])||'').trim(),
-            name:String(looseRowValue(row,['INSTRUMENT','Instrumento','Security Name','Nombre'])||'').trim(),
-            amount:parseRankingNumber(looseRowValue(row,['DIV INSTITUTION COUNTER VALUE','Counter Value','Contravalor EUR','Contravalor','Valor efectivo','Market Value','MARKET VALUE'])),
-            productType:String(looseRowValue(row,['PRODUCT TYPE','Tipo producto','Product'])||'').trim(),
-            assetType:String(looseRowValue(row,['TYPE OF ASSET','Tipo activo','Asset Type'])||'').trim()
+            name:String(OverviewCore.field(row,[...OverviewCore.positionColumns.instrument,'Nombre'])||'').trim(),
+            amount:parseRankingNumber(OverviewCore.field(row,[...OverviewCore.positionColumns.eur,'Counter Value','Contravalor','Valor efectivo','Market Value'])),
+            productType:String(OverviewCore.field(row,OverviewCore.positionColumns.product)||'').trim(),
+            assetType:String(OverviewCore.field(row,OverviewCore.positionColumns.asset)||'').trim()
         })).filter(row=>row.isin&&row.account);
         const net=new Map();
         for(const row of parsed){
@@ -103,10 +103,12 @@ const OverviewPanel=(()=>{
     }
     async function importBalances(file){
         if(!file)return;
-        const workbook=await readWorkbook(file),sheet=workbook.SheetNames[0];
-        const rows=sheetRowsFromHeader(workbook,sheet);
-        if(!rows.length||!Object.keys(rows[0]).includes('TRANSACTIONAL ACCOUNT')||!Object.keys(rows[0]).includes('BALANCE'))throw new Error('Saldos: faltan TRANSACTIONAL ACCOUNT o BALANCE.');
-        state.balances=OverviewCore.parseBalanceRows(rows.map(row=>({...row,BALANCE:exposure(row.BALANCE)})));state.balanceFile=file.name;
+        const workbook=await readWorkbook(file);
+        const rows=bestRowsByDetectedHeader(workbook,OverviewCore.balanceHeaders);
+        if(!rows.length)throw new Error('Saldos: faltan las columnas de cuenta transaccional, divisa o saldo.');
+        const balances=OverviewCore.parseBalanceRows(rows,exposure);
+        if(!balances.length)throw new Error('Saldos: no se encontraron registros válidos de cuenta, subcuenta, divisa y saldo.');
+        state.balances=balances;state.balanceFile=file.name;
         const currencies=[...new Set(state.balances.filter(row=>row.amount!==0&&row.currency!=='EUR').map(row=>row.currency))];
         const dates=state.balances.map(row=>extractValuationDate(row.date)).filter(Boolean);
         const named=fileDate(file.name);

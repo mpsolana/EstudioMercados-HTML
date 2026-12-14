@@ -66,17 +66,46 @@
         }
         return index;
     }
-    function parseBalanceRows(rows){
+    const positionColumns={
+        isin:['ISIN','Código ISIN','Security Code'],
+        instrument:['INSTRUMENT','Instrumento','Nombre instrumento','Nombre del instrumento','Security Name'],
+        account:['INVERSIS ACCOUNT NUMBER','Número cuenta Inversis','Número de cuenta Inversis','Cuenta Inversis','ACCOUNT','Cuenta','Investment Account'],
+        eur:['DIV INSTITUTION COUNTER VALUE','Contravalor divisa entidad','Contravalor en divisa entidad','Contravalor en divisa de la entidad','Contravalor EUR','Contravalor en EUR'],
+        status:['BALANCE TYPE','Tipo saldo','Tipo de saldo','Tipo balance','Tipo de balance','Estado de la posición','Estado','Status'],
+        product:['PRODUCT TYPE','Tipo producto','Tipo de producto','Product'],
+        asset:['TYPE OF ASSET','Tipo activo','Tipo de activo','Asset Type']
+    };
+    const balanceColumns={
+        account:['TRANSACTIONAL ACCOUNT','Cuenta transaccional','Cuenta de efectivo','Cuenta de tesorería'],
+        subaccount:['ACCOUNT','Cuenta','Subcuenta','Número de cuenta'],
+        description:['TRANSACTIONAL ACCOUNT DESCRIPTION','Descripción cuenta transaccional','Descripción de la cuenta transaccional','Descripción cuenta de efectivo','ACCOUNT DESCRIPTION','Descripción cuenta','Descripción de la cuenta'],
+        amount:['BALANCE','Saldo'],currency:['CURRENCY','Divisa','Moneda'],date:['VALUE DATE','Fecha valor','Fecha de valor']
+    };
+    const positionHeaders=[positionColumns.isin,positionColumns.instrument];
+    const balanceHeaders=[balanceColumns.account,balanceColumns.currency,balanceColumns.amount];
+    function field(row,aliases){
+        const headers=new Map(Object.keys(row).map(name=>[id(name),name]));
+        for(const alias of aliases){
+            const value=row[headers.get(id(alias))];
+            if(value!==undefined&&value!==null&&String(value).trim()!=='')return value;
+        }
+        return null;
+    }
+    const statusHeaders=new Set(positionColumns.status.map(id));
+    function blockedPosition(row){
+        return Object.entries(row).some(([header,value])=>statusHeaders.has(id(header))&&/^(blocked|bloquead[oa]s?|inmovilizad[oa]s?|immobili[sz]ed|immobili[sz]ation)$/.test(key(value)));
+    }
+    function parseBalanceRows(rows,parseAmount=finite){
         const seen=new Set(),balances=[];
         for(const row of rows||[]){
-            const account=String(row['TRANSACTIONAL ACCOUNT']||row.ACCOUNT||'').trim();
-            const subaccount=String(row.ACCOUNT||'').trim();
-            const currency=String(row.CURRENCY||'').trim().toUpperCase();
-            const amount=finite(row.BALANCE);
+            const account=String(field(row,balanceColumns.account)||field(row,balanceColumns.subaccount)||'').trim();
+            const subaccount=String(field(row,balanceColumns.subaccount)||'').trim();
+            const currency=String(field(row,balanceColumns.currency)||'').trim().toUpperCase();
+            const amount=parseAmount(field(row,balanceColumns.amount));
             if(!account||!subaccount||!/^[A-Z]{3}$/.test(currency)||!Number.isFinite(amount))continue;
             const identity=`${id(subaccount)}|${currency}`;
             if(seen.has(identity))throw new Error(`Saldo duplicado para subcuenta ${subaccount} (${currency}).`);
-            seen.add(identity);balances.push({account,subaccount,description:repairText(row['TRANSACTIONAL ACCOUNT DESCRIPTION']||row['ACCOUNT DESCRIPTION']||'').trim(),currency,amount,date:row['VALUE DATE']||null});
+            seen.add(identity);balances.push({account,subaccount,description:repairText(field(row,balanceColumns.description)||'').trim(),currency,amount,date:field(row,balanceColumns.date)});
         }
         return balances;
     }
@@ -188,5 +217,5 @@
         const unknownCategories=[...funds.values()].filter(fund=>!fund.classification?.generic||!['RV','RF','Otros'].includes(fund.classification.type));
         return {accounts:results,funds:[...funds.values()].sort((a,b)=>b.amount-a.amount),invested,unclassified,invalidAmounts,noControl,unknownCategories,currencyExposure:lookThrough(results.flatMap(row=>row.positions)),breaches:results.filter(row=>['bajo mínimo','excede máximo'].includes(row.limit))};
     }
-    return {repairText,analyze,documentStatus,clientIndex,id,key,exposureMix,lookThrough,rfWeighted,parseBalanceRows,matchBalanceAccounts,convertBalances,rvAction};
+    return {repairText,analyze,documentStatus,clientIndex,id,key,exposureMix,lookThrough,rfWeighted,positionColumns,positionHeaders,balanceHeaders,field,blockedPosition,parseBalanceRows,matchBalanceAccounts,convertBalances,rvAction};
 });
