@@ -9,6 +9,21 @@ const OverviewPanel=(()=>{
     const date=value=>value instanceof Date&&Number.isFinite(+value)?value.toLocaleDateString('es-ES'):'—';
     const inputDate=value=>value instanceof Date&&Number.isFinite(+value)?`${value.getFullYear()}-${String(value.getMonth()+1).padStart(2,'0')}-${String(value.getDate()).padStart(2,'0')}`:'';
     const toDate=value=>parseExcelDate(value);
+    function extractValuationDate(value){
+        if(typeof value==='string'){
+            const text=value.trim(),spanish=text.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+            if(spanish){
+                const [,day,month,year]=spanish.map(Number),result=new Date(year,month-1,day,12);
+                return result.getDate()===day&&result.getMonth()===month-1?result:null;
+            }
+            if(/^\d{4}-\d{2}-\d{2}$/.test(text)){
+                const result=new Date(text+'T12:00:00');
+                return inputDate(result)===text?result:null;
+            }
+        }
+        return toDate(value);
+    }
+    function todayValuation(){const now=new Date();now.setHours(12,0,0,0);return now;}
     const fileDate=name=>{const match=String(name||'').match(/(?:^|\D)(\d{2})(\d{2})(20\d{2})(?:\D|$)/);if(!match)return null;const date=new Date(+match[3],+match[2]-1,+match[1]);return date.getFullYear()===+match[3]&&date.getMonth()===+match[2]-1&&date.getDate()===+match[1]?date:null;};
     const plusMonths=(value,months)=>{const start=toDate(value);if(!start||!Number.isFinite(months)||months<=0)return null;const first=new Date(start.getFullYear(),start.getMonth()+months,1),lastDay=new Date(first.getFullYear(),first.getMonth()+1,0).getDate();return new Date(first.getFullYear(),first.getMonth(),Math.min(start.getDate(),lastDay));};
     const accountList=value=>String(value||'').split(/[;,\n]+/).map(item=>item.trim()).filter(Boolean);
@@ -53,7 +68,10 @@ const OverviewPanel=(()=>{
             if(!prior.name&&row.name)prior.name=row.name;
         }
         state.positions=[...net.values()].filter(row=>!Number.isFinite(row.amount)||row.amount>0.005);
-        state.positionsFile=fileName;state.positionsDate=fileDate(fileName);state.positionsDateSource=state.positionsDate?'Nombre del archivo':'Pendiente';render();loadYahooSeries();
+        state.positionsFile=fileName;const dates=[...new Set((rows||[]).map(row=>inputDate(extractValuationDate(looseRowValue(row,['VALUATION DATE','POSITION DATE','FECHA VALORACIÓN','FECHA DE VALORACIÓN'])))).filter(Boolean))];
+        const named=fileDate(fileName);
+        state.positionsDate=dates.length===1?new Date(dates[0]+'T12:00:00'):dates.length?null:named||todayValuation();
+        state.positionsDateSource=dates.length===1?'Excel de posiciones':dates.length?'Pendiente: fechas distintas':named?'Nombre del archivo':'Hoy (por defecto)';render();loadYahooSeries();
     }
     function controlRows(workbook){
         const sheet=findSheet(workbook,['Control DNI & TEST']);
@@ -90,8 +108,10 @@ const OverviewPanel=(()=>{
         if(!rows.length||!Object.keys(rows[0]).includes('TRANSACTIONAL ACCOUNT')||!Object.keys(rows[0]).includes('BALANCE'))throw new Error('Saldos: faltan TRANSACTIONAL ACCOUNT o BALANCE.');
         state.balances=OverviewCore.parseBalanceRows(rows.map(row=>({...row,BALANCE:exposure(row.BALANCE)})));state.balanceFile=file.name;
         const currencies=[...new Set(state.balances.filter(row=>row.amount!==0&&row.currency!=='EUR').map(row=>row.currency))];
-        const dates=state.balances.map(row=>toDate(row.date)).filter(Boolean);
-        state.balanceDate=dates.length&&dates.every(value=>value.toDateString()===dates[0].toDateString())?dates[0]:null;state.balanceDateSource=state.balanceDate?'Excel de saldos':'Pendiente: fechas distintas o ausentes';
+        const dates=state.balances.map(row=>extractValuationDate(row.date)).filter(Boolean);
+        const named=fileDate(file.name);
+        state.balanceDate=dates.length?(dates.every(value=>value.toDateString()===dates[0].toDateString())?dates[0]:null):named||todayValuation();
+        state.balanceDateSource=dates.length?(state.balanceDate?'Excel de saldos':'Pendiente: fechas distintas'):named?'Nombre del archivo':'Hoy (por defecto)';
         const asOf=dates.length?new Date(Math.min(...dates.map(Number))):new Date();
         const start=new Date(asOf);start.setDate(start.getDate()-14);
         const end=new Date(asOf);end.setDate(end.getDate()+2);
@@ -211,6 +231,14 @@ const OverviewPanel=(()=>{
         const product=OverviewCore.key(fund.productType||fund.classification?.productType),asset=OverviewCore.key(fund.assetType);
         return /etf|fondo|fund|plan/.test(product)||!/accion individual|bono directo|accion directa|deuda directa|direct bond|direct equity|stock|share/.test(product)&&!/^acciones (internacionales|nacionales)|^deuda |^bonos y obligaciones|^equities|^equity|^stocks|^shares|^direct bond/.test(asset);
     }
+    function canEditTer(fund){
+        const position=state.positions.find(item=>item.isin===fund.isin);
+        const product=OverviewCore.key(fund.productType||fund.classification?.productType);
+        const asset=OverviewCore.key(position?.assetType||fund.assetType||fund.classification?.assetType);
+        if(/accion individual|bono directo|accion directa|deuda directa|direct bond|direct equity|stock|share/.test(product))return false;
+        if(/^(acciones|equities|equity|stocks|shares|bonos y obligaciones|deuda|direct bond)\b/.test(asset)&&!/fondo|fund|iic|plan/.test(product))return false;
+        return /\b(etf|fondos?|funds?|plan|iic)\b/.test(product+' '+asset)||fundUniverseState?.isinIndex?.has(fund.isin)===true;
+    }
     function cashResult(){
         const converted=OverviewCore.convertBalances(state.balances,state.fxRates);
         const matching=OverviewCore.matchBalanceAccounts(state.positions,state.balances,state.balanceLinks,state.clients),amounts={};
@@ -317,9 +345,50 @@ const OverviewPanel=(()=>{
         const house=result.funds.filter(fund=>houseInfo(fund).house!==false);
         return `<div class="overview-metrics">${metrics.map(([label,value])=>`<div><span>${label}</span><strong>${value}</strong></div>`).join('')}</div><p class="overview-context">Comisión de gestión ponderada por posición integrada cubierta: ${money(econ.feeBase)} de ${money(econ.integrated)}. *Gestión + TER bruto suma dos importes de coste y puede duplicar componentes; no equivale a ingresos propios. El ingreso atribuible al TER requiere margen o retrocesión contractual. Importes anuales indicativos y sin impuestos.</p><p class="overview-warning">${notices.length?notices.map(esc).join(' '):'Importes y coberturas conciliados con los datos cargados.'}</p><div class="overview-chart-grid"><div id="overviewAumChart"></div><div id="overviewTreemapChart"></div></div><div class="overview-chart-grid overview-chart-grid-small"><div id="overviewAggregateAssetChart"></div><div id="overviewAggregateCurrencyChart"></div></div><div class="overview-chart-grid overview-chart-grid-small"><div id="overviewNationalChart"></div><div id="overviewAssetTypeChart"></div><div id="overviewNationalHouseChart"></div><div id="overviewProductChart"></div></div><div id="overviewCategoryChart" class="overview-chart-wide"></div><h3>Fondos de la casa · revisión</h3><p class="overview-context">Identificación por nombre o validación manual; comprueba los casos pendientes. Los cambios se guardan al descargar Categorización.</p><div class="overview-scroll overview-review"><table><thead><tr><th>ISIN</th><th>Instrumento</th><th>Tipo de activo</th><th>AUM</th><th>Fondo casa</th></tr></thead><tbody>${house.map(fund=>{const item=houseInfo(fund);return `<tr><td>${esc(fund.isin)}</td><td>${esc(fund.name)}</td><td>${esc(fund.classification?.assetType||fund.assetType||'—')}</td><td class="num">${money(fund.amount)}</td><td><select data-house="${esc(fund.isin)}"><option value="" ${item.house===null?'selected':''}>Revisar</option><option value="yes" ${item.house===true?'selected':''}>Sí</option><option value="no" ${item.house===false?'selected':''}>No</option></select></td></tr>`;}).join('')||'<tr><td colspan="5">Sin fondos identificados.</td></tr>'}</tbody></table></div><h3>Atención prioritaria</h3>${limitTable(alerts.slice(0,15))}`;
     }
+    let parameterFocus=null;
+    const unclassifiedPosition=position=>!position.classification?.generic||!['RV','RF','Otros'].includes(position.classification.type);
+    function verificationActions(row){
+        if(!row.limitReasons.length)return '';
+        const button=(kind,label)=>`<button type="button" class="overview-link" data-fix-kind="${kind}" data-fix-account="${esc(row.account)}">${label}</button>`;
+        return [
+            row.unclassified>0?button('classification','Clasificar activos'):'',
+            !row.cashKnown?button('cash','Corregir efectivo'):'',
+            row.limitReasons.includes('fechas de posiciones y saldos sin conciliar')?button('dates','Revisar fechas'):'',
+        ].filter(Boolean).join('<br>');
+    }
+    function openVerification(action,root){
+        const {fixKind:kind,fixAccount:account,fixIsin:isin}=action.dataset;
+        if(kind==='dates'){
+            switchSection('carga');
+            const input=document.querySelector(action.dataset.fixAccount?'[data-valuation-date="positions"]':'[data-fx]')||document.querySelector('[data-valuation-date="positions"]');
+            input?.scrollIntoView({block:'center'});input?.focus({preventScroll:true});
+            return;
+        }
+        parameterFocus={kind,account,isin};state.tab='parameters';render();
+        const target=root.querySelector('[data-parameter-focus]')||root.querySelector('.overview-parameter-section');
+        target?.scrollIntoView({block:'center'});
+        target?.querySelector('select,input,button')?.focus({preventScroll:true});
+    }
+    function positionSimulator(row){
+        if(row.missingAmount||row.unclassified>0||!(row.invested>0))return '<section class="overview-rv-simulator"><h4>Simulador de traspaso entre RV y RF</h4><p>Completa la clasificación y los contravalores de las posiciones para calcular el traspaso.</p></section>';
+        const amounts=Object.fromEntries(['RV','RF'].map(type=>[type,row.positions.reduce((total,item)=>total+(item.classification?.type===type?item.amount:0),0)]));
+        const current=amounts.RV/row.invested*100;
+        return `<section class="overview-rv-simulator" data-rv-simulator data-rv="${amounts.RV}" data-rf="${amounts.RF}" data-invested="${row.invested}"><h4>Simulador de traspaso entre RV y RF</h4><div><span>RV actual sobre posiciones <strong>${pct(current)}</strong></span><label>RV deseada (%) <input type="number" min="0" max="100" step="any" data-rv-target value="${current.toFixed(2)}"></label><output data-rv-result role="status">Situación actual</output></div><p class="overview-context">Base: ${money(row.invested)} en posiciones. El efectivo y las posiciones clasificadas como Otros quedan fuera del traspaso. El cálculo mantiene constante el valor invertido.</p></section>`;
+    }
+    function updatePositionSimulator(input){
+        const simulator=input.closest('[data-rv-simulator]'),output=simulator.querySelector('[data-rv-result]');
+        const {rv,rf,invested}=Object.fromEntries(Object.entries(simulator.dataset).map(([key,value])=>[key,Number(value)]));
+        const target=input.valueAsNumber;
+        if(!Number.isFinite(target)||target<0||target>100){output.textContent='Introduce un objetivo entre 0 % y 100 %.';return;}
+        const amount=target/100*invested-rv;
+        const euro=new Intl.NumberFormat('es-ES',{style:'currency',currency:'EUR',minimumFractionDigits:2});
+        if(Math.abs(amount)<.005){output.textContent='Sin traspaso';return;}
+        if(amount>rf+.005){output.textContent=`RF insuficiente. Máximo alcanzable: ${pct((rv+rf)/invested*100)} de RV.`;return;}
+        output.textContent=`${amount>0?'De RF a RV':'De RV a RF'} · ${euro.format(Math.abs(amount))}`;
+    }
     function rvActionCell(row){
         const action=OverviewCore.rvAction(row);
-        if(!action)return '<span title="Faltan datos para cuantificar un traspaso">Pendiente de verificar</span>';
+        if(!action)return verificationActions(row)||'<span title="Faltan datos para cuantificar un traspaso">Pendiente de verificar</span>';
         if(action.amount===0)return 'Sin cambio';
         const amount=new Intl.NumberFormat('es-ES',{style:'currency',currency:'EUR',minimumFractionDigits:2,maximumFractionDigits:2}).format(action.amount);
         return `<strong>${esc(action.direction)} ${amount}</strong><br><small>Objetivo RV ${pct(action.target)}</small>`;
@@ -335,7 +404,7 @@ const OverviewPanel=(()=>{
         const order={RF:0,RV:1,Otros:2},sorted=[...row.positions].sort((a,b)=>(order[a.classification?.type]??3)-(order[b.classification?.type]??3)||b.amount-a.amount),max=Math.max(0,...sorted.map(item=>item.amount||0));
         const groups=new Map();for(const item of sorted){const type=item.classification?.type||'Sin clasificar';if(!groups.has(type))groups.set(type,[]);groups.get(type).push(item);}
         const base=state.includeCash&&row.cashKnown?row.base:row.invested;
-        return `<h4>Posiciones por tipo de activo</h4><div class="overview-scroll"><table data-bloomberg-table><thead><tr><th>Tipo activo / ISIN</th><th>Instrumento</th><th>Categoría</th><th>Contravalor EUR</th><th>Peso ${state.includeCash?'integrado':'invertido'}</th><th>Divisa</th></tr></thead><tbody>${[...groups].map(([type,items])=>`<tr class="overview-group"><th colspan="3">${esc({RF:'RENTA FIJA',RV:'RENTA VARIABLE',Otros:'OTROS'}[type]||type)}</th><th class="num">${money(items.reduce((sum,item)=>sum+item.amount,0))}</th><th class="num">${pct(base?items.reduce((sum,item)=>sum+item.amount,0)/base*100:NaN)}</th><th></th></tr>${items.map(pos=>{const weight=base>0?pos.amount/base*100:NaN,heat=max>0?Math.min(100,pos.amount/max*100):0;return `<tr><td>${esc(pos.isin)}</td><td>${esc(pos.name)}</td><td>${esc(pos.classification?.generic||'Pendiente')}</td><td class="num overview-value-bar" style="--heat:${heat.toFixed(1)}%">${money(pos.amount)}</td><td class="num overview-value-bar" style="--heat:${Number.isFinite(weight)?Math.min(100,weight):0}%">${pct(weight)}</td><td>${esc(pos.classification?.currency||'—')}</td></tr>`;}).join('')}`).join('')}${state.includeCash&&row.cashKnown?`<tr class="overview-group"><th colspan="3">EFECTIVO</th><th class="num">${money(row.cash)}</th><th class="num">${pct(base?row.cash/base*100:NaN)}</th><th>EUR equivalente</th></tr>`:''}<tr class="overview-total"><th colspan="3">Total ${state.includeCash&&row.cashKnown?'integrado':'invertido'}</th><th class="num">${money(base)}</th><th class="num">${pct(base>0?100:NaN)}</th><th></th></tr></tbody></table></div>`;
+        return `<h4>Posiciones por tipo de activo</h4><div class="overview-scroll"><table data-bloomberg-table><thead><tr><th>Tipo activo / ISIN</th><th>Instrumento</th><th>Categoría</th><th>Contravalor EUR</th><th>Peso ${state.includeCash?'integrado':'invertido'}</th><th>Divisa</th></tr></thead><tbody>${[...groups].map(([type,items])=>`<tr class="overview-group"><th colspan="3">${esc({RF:'RENTA FIJA',RV:'RENTA VARIABLE',Otros:'OTROS'}[type]||type)}</th><th class="num">${money(items.reduce((sum,item)=>sum+item.amount,0))}</th><th class="num">${pct(base?items.reduce((sum,item)=>sum+item.amount,0)/base*100:NaN)}</th><th></th></tr>${items.map(pos=>{const weight=base>0?pos.amount/base*100:NaN,heat=max>0?Math.min(100,pos.amount/max*100):0;return `<tr><td>${esc(pos.isin)}</td><td>${esc(pos.name)}</td><td>${esc(pos.classification?.generic||'Pendiente')}${unclassifiedPosition(pos)?`<br><button type="button" class="overview-link" data-fix-kind="classification" data-fix-account="${esc(row.account)}" data-fix-isin="${esc(pos.isin)}" aria-label="Clasificar ${esc(pos.isin)}">Clasificar</button>`:''}</td><td class="num overview-value-bar" style="--heat:${heat.toFixed(1)}%">${money(pos.amount)}</td><td class="num overview-value-bar" style="--heat:${Number.isFinite(weight)?Math.min(100,weight):0}%">${pct(weight)}</td><td>${esc(pos.classification?.currency||'—')}</td></tr>`;}).join('')}`).join('')}${state.includeCash&&row.cashKnown?`<tr class="overview-group"><th colspan="3">EFECTIVO</th><th class="num">${money(row.cash)}</th><th class="num">${pct(base?row.cash/base*100:NaN)}</th><th>EUR equivalente</th></tr>`:''}<tr class="overview-total"><th colspan="3">Total ${state.includeCash&&row.cashKnown?'integrado':'invertido'}</th><th class="num">${money(base)}</th><th class="num">${pct(base>0?100:NaN)}</th><th></th></tr></tbody></table></div>`;
     }
     function clientContext(row){
         const client=row.client;if(!client)return '';
@@ -384,12 +453,12 @@ if(!row.model)return '<p class="overview-warning">Sin modelo GDC/GICI del perfil
         const [low,high]=row.band,neutral=(low+high)/2,rv=row.rvPct;
         const bar=`<div class="overview-band-track" role="img" aria-label="RV ${esc(pct(rv))}, banda ${low} a ${high}%, neutral ${neutral}%"><span class="overview-band-allowed" style="left:${low}%;width:${high-low}%"></span><i class="overview-band-neutral" style="left:${neutral}%"></i>${Number.isFinite(rv)?`<i class="overview-band-current" style="left:${Math.max(0,Math.min(100,rv))}%"></i>`:''}</div>`;
         if(compact)return `<div class="overview-band-mini">${bar}<small>${pct(row.bandPosition)} en banda</small></div>`;
-        return `<section class="overview-band-visual"><div><h4>Posición en la banda de riesgo</h4>${badge(row.limit)}</div><dl><div><dt>RV actual</dt><dd>${pct(rv)}</dd></div><div><dt>Banda permitida</dt><dd>${low}–${high}%</dd></div><div><dt>Punto neutral</dt><dd>${pct(neutral)}</dd></div><div><dt>Posición dentro de banda</dt><dd>${pct(row.bandPosition)}</dd></div></dl>${bar}<div class="overview-band-legend"><span>0% RV</span><span>│ Neutral · ◆ Cartera</span><span>100% RV</span></div><p class="overview-context">La banda coloreada es el rango permitido. 0% de posición en banda corresponde al mínimo y 100% al máximo; fuera del rango puede ser negativa o superior a 100%. ${row.limitReasons.length?esc(row.limitReasons.join('; ')):''}</p></section>`;
+        return `<section class="overview-band-visual"><div><h4>Posición en la banda de riesgo</h4>${badge(row.limit)}</div><dl><div><dt>RV actual</dt><dd>${pct(rv)}</dd></div><div><dt>Banda permitida</dt><dd>${low}–${high}%</dd></div><div><dt>Punto neutral</dt><dd>${pct(neutral)}</dd></div><div><dt>Posición dentro de banda</dt><dd>${pct(row.bandPosition)}</dd></div></dl>${bar}<div class="overview-band-labels" aria-hidden="true">${[[low,'Mín.','min'],[high,'Máx.','max'],[neutral,'Neutral','neutral'],[rv,'Actual','actual']].filter(([value])=>Number.isFinite(value)).map(([value,label,kind])=>{const left=Math.max(0,Math.min(100,value));return `<span class="${kind} ${left>82?'edge-right':left<18?'edge-left':''}" style="left:${left}%">${label} ${pct(value)}</span>`;}).join('')}</div><div class="overview-band-legend"><span>0% RV</span><span>100% RV</span></div><p class="overview-context">La banda coloreada es el rango permitido. 0% de posición en banda corresponde al mínimo y 100% al máximo; fuera del rango puede ser negativa o superior a 100%. ${row.limitReasons.length?esc(row.limitReasons.join('; ')):''}</p></section>`;
     }
     function clients(result){
         const rows=result.accounts;
         const selected=rows.find(row=>row.account===state.selected)||rows[0];if(selected)state.selected=selected.account;
-        return `<details class="overview-client-picker"><summary><span><small>Cuenta / cliente</small><strong>${esc(selected?.client?.name||selected?.account||'Selecciona una cuenta')}</strong><span>${esc(selected?.account||'')} · ${rows.length} cuentas disponibles</span></span><span aria-hidden="true">⌄</span></summary><div class="overview-picker-menu"><label>Buscar cuenta o cliente<input type="search" data-client-search placeholder="Nombre o número de cuenta" autocomplete="off"></label><div class="overview-picker-options">${rows.map(row=>`<button type="button" data-client="${esc(row.account)}" data-search-text="${esc(OverviewCore.id(row.account+' '+(row.client?.name||row.accountLabel||'')))}" aria-pressed="${row.account===state.selected}"><span><strong>${esc(row.client?.name||row.accountLabel||'Sin cruce')}</strong><small>${esc(row.account)} · ${esc(row.client?.profile||'Perfil pendiente')}</small></span><span>${money(row.base)}</span></button>`).join('')}</div><p data-client-empty hidden>Sin cuentas coincidentes.</p></div></details><div class="overview-layout overview-client-layout"><div class="overview-detail">${selected?`<h3>${esc(selected.client?.name||selected.account)}</h3><button type="button" class="overview-link" data-open-planning="${esc(selected.account)}">Abrir planificación financiera</button><p>${esc(selected.account)} · ${esc(selected.organization||'Entidad pendiente')} · ${esc(selected.client?.profile||'Perfil pendiente')}</p><div class="overview-metrics compact"><div><span>Posiciones</span><strong>${money(selected.invested)}</strong></div><div><span>Efectivo confirmado</span><strong>${selected.cashKnown?money(selected.cash):'Pendiente'}</strong></div><div><span>RV${selected.cashKnown?'':' estimada'}</span><strong>${pct(selected.rvPct)}</strong></div><div><span>Cobertura clasificación</span><strong>${pct(selected.coverage*100)}</strong></div></div>${selected.limitReasons.length?`<p class="overview-warning">Límite RV ${esc(selected.limit)}: ${esc(selected.limitReasons.join('; '))}.</p>`:''}${Number.isFinite(selected.client?.reportedAum)?`<p class="overview-context">AUM del control: ${money(selected.client.reportedAum)} · diferencia frente a posiciones + efectivo: ${money(selected.client.reportedAum-selected.base)}. Comprueba fecha y perímetro antes de conciliar.</p>`:''}${bandVisual(selected)}<div class="overview-chart-grid overview-chart-grid-small overview-client-charts"><div id="overviewAssetDonut"></div><div id="overviewCurrencyDonut"></div><div id="overviewGenericDonut"></div><div class="overview-house-card"><div id="overviewHouseDonut"></div><div data-house-threshold></div></div></div>${comparison(selected)}${rfComparison(selected)}${clientPositions(selected)}`:'Selecciona una cuenta.'}</div></div>`;
+        return `<details class="overview-client-picker"><summary><span><small>Cuenta / cliente</small><strong>${esc(selected?.client?.name||selected?.account||'Selecciona una cuenta')}</strong><span>${esc(selected?.account||'')} · ${rows.length} cuentas disponibles</span></span><span aria-hidden="true">⌄</span></summary><div class="overview-picker-menu"><label>Buscar cuenta o cliente<input type="search" data-client-search placeholder="Nombre o número de cuenta" autocomplete="off"></label><div class="overview-picker-options">${rows.map(row=>`<button type="button" data-client="${esc(row.account)}" data-search-text="${esc(OverviewCore.id(row.account+' '+(row.client?.name||row.accountLabel||'')))}" aria-pressed="${row.account===state.selected}"><span><strong>${esc(row.client?.name||row.accountLabel||'Sin cruce')}</strong><small>${esc(row.account)} · ${esc(row.client?.profile||'Perfil pendiente')}</small></span><span>${money(row.base)}</span></button>`).join('')}</div><p data-client-empty hidden>Sin cuentas coincidentes.</p></div></details><div class="overview-layout overview-client-layout"><div class="overview-detail">${selected?`<h3>${esc(selected.client?.name||selected.account)}</h3><button type="button" class="overview-link" data-open-planning="${esc(selected.account)}">Abrir planificación financiera</button><p>${esc(selected.account)} · ${esc(selected.organization||'Entidad pendiente')} · ${esc(selected.client?.profile||'Perfil pendiente')}</p><div class="overview-metrics compact"><div><span>Posiciones</span><strong>${money(selected.invested)}</strong></div><div><span>Efectivo confirmado</span><strong>${selected.cashKnown?money(selected.cash):'Pendiente'}</strong></div><div><span>RV${selected.cashKnown?'':' estimada'}</span><strong>${pct(selected.rvPct)}</strong></div><div><span>Cobertura clasificación</span><strong>${pct(selected.coverage*100)}</strong></div></div>${selected.limitReasons.length?`<p class="overview-warning">Límite RV ${esc(selected.limit)}: ${esc(selected.limitReasons.join('; '))}. <span class="overview-verification-actions">${verificationActions(selected)}</span></p>`:''}${Number.isFinite(selected.client?.reportedAum)?`<p class="overview-context">AUM del control: ${money(selected.client.reportedAum)} · diferencia frente a posiciones + efectivo: ${money(selected.client.reportedAum-selected.base)}. Comprueba fecha y perímetro antes de conciliar.</p>`:''}${bandVisual(selected)}${positionSimulator(selected)}<div class="overview-chart-grid overview-chart-grid-small overview-client-charts"><div id="overviewAssetDonut"></div><div id="overviewCurrencyDonut"></div><div id="overviewGenericDonut"></div><div class="overview-house-card"><div id="overviewHouseDonut"></div><div data-house-threshold></div></div></div>${comparison(selected)}${rfComparison(selected)}${clientPositions(selected)}`:'Selecciona una cuenta.'}</div></div>`;
     }
     function filteredFunds(result){
         return result.funds.filter(row=>(!state.search||OverviewCore.id(`${row.isin} ${row.name}`).includes(OverviewCore.id(state.search)))&&(state.fundType==='all'||(row.classification?.type||'Pendiente')===state.fundType)&&(state.fundProduct==='all'||(row.classification?.productType||row.productType||'Pendiente')===state.fundProduct)&&(state.fundCategory==='all'||(row.classification?.generic||'Pendiente')===state.fundCategory));
@@ -456,25 +525,43 @@ if(!row.model)return '<p class="overview-warning">Sin modelo GDC/GICI del perfil
         }
         state.balanceLinks={...state.balanceLinks,...next};render();
     }
-    function pendingAssets(result){
-        const rows=result.funds.filter(fund=>!fund.classification?.generic||!fund.classification?.type||!OverviewCore.exposureMix(fund.classification)||(fund.classification?.type==='RF'&&['duration','ytm'].some(key=>!Number.isFinite(GdcModel.state.rfMetrics[`F:${fund.isin}`]?.[key])))||(needsTer(fund)&&!Number.isFinite(houseInfo(fund).ter))||(!window.APP_EXCEL_ONLY&&!state.yahooTickers.get(fund.isin)));
+    function pendingAssets(result,focused){
+        const filter=focused?new Set(parameterFocus.isin?[parameterFocus.isin]:focused.positions.map(item=>item.isin)):null;
+        const funds=filter?result.funds.filter(fund=>filter.has(fund.isin)):result.funds;
         const input=(name,label,value,attrs='')=>`<label>${label}<input name="${name}" value="${esc(Number.isFinite(value)||typeof value==='string'?value:'')}" ${attrs}></label>`;
-        return `<h3>Activos con datos pendientes · ${rows.length}</h3><p class="overview-context">Completa aquí los datos disponibles y pulsa Guardar cambios o Guardar activo. Se registran en el mismo catálogo de Categorización. Una fila desaparece de pendientes cuando completa los datos; solo se requieren datos aplicables a cada activo. Los valores 0 de TER, duración o YTM son válidos.</p><div class="overview-pending-assets">${rows.map(fund=>{const mapping=fund.classification||{},metric=GdcModel.state.rfMetrics[`F:${fund.isin}`]||{};return `<form data-pending-asset="${esc(fund.isin)}"><header><strong>${esc(fund.isin)} · ${esc(fund.name)}</strong><small>${money(fund.amount)}</small></header><div class="overview-pending-fields"><label>Tipo de activo<select name="type"><option value="">Pendiente</option>${['RV','RF','Otros'].map(type=>`<option value="${type}" ${mapping.type===type?'selected':''}>${type}</option>`).join('')}</select></label>${input('generic','Categoría (tipo activo +)',mapping.generic||'')}${input('duration','Duración RF (años)',metric.duration,'type="number" min="0" step="any"')}${input('ytm','YTM RF anual (%)',metric.ytm,'type="number" step="any"')}${needsTer(fund)?input('ter','TER anual (%)',houseInfo(fund).ter,'type="number" min="0" step="any"'):''}${window.APP_EXCEL_ONLY?'':input('ticker','Ticker Yahoo (si existe)',state.yahooTickers.get(fund.isin)||'')}${[['eurExpo','EUR'],['usdExpo','USD'],['otherExpo','Otras']].map(([key,label])=>input(key,`Exposición ${label}`,mapping[key],'type="number" min="0" max="100" step="any"')).join('')}</div><small>YTM y TER: 4 significa 4 % anual. Duración: años, solo RF. Las tres exposiciones deben sumar 1 o 100; no sustituyen a la divisa de cotización.</small><button type="submit">${window.APP_CONFIDENTIAL?'Guardar activo':'Aplicar activo'}</button></form>`;}).join('')||'<p>Sin activos pendientes.</p>'}</div>`;
+        const groups=[
+            {id:'classification',title:'Categorización',sheet:'Categorización',select:fund=>unclassifiedPosition(fund)||(!focused&&!OverviewCore.exposureMix(fund.classification)),fields:fund=>{
+                const mapping=fund.classification||{};
+                return `<label>Tipo de activo<select name="type"><option value="">Pendiente</option>${['RV','RF','Otros'].map(type=>`<option value="${type}" ${mapping.type===type?'selected':''}>${type}</option>`).join('')}</select></label>${input('generic','Categoría (tipo activo +)',mapping.generic||'')}${[['eurExpo','EUR'],['usdExpo','USD'],['otherExpo','Otras']].map(([key,label])=>input(key,'Exposición '+label,mapping[key],'type="number" min="0" max="100" step="any"')).join('')}`;
+            },help:'Las tres exposiciones deben sumar 1 o 100 si se informan.'},
+            {id:'rf',title:'YTM y duración',sheet:'Renta fija',select:fund=>fund.classification?.type==='RF'&&['duration','ytm'].some(key=>!Number.isFinite(GdcModel.state.rfMetrics[`F:${fund.isin}`]?.[key])),fields:fund=>{
+                const metric=GdcModel.state.rfMetrics[`F:${fund.isin}`]||{};
+                return input('duration','Duración RF (años)',metric.duration,'type="number" min="0" step="any"')+input('ytm','YTM RF anual (%)',metric.ytm,'type="number" step="any"');
+            },help:'Solo renta fija. YTM en porcentaje anual (4 equivale a 4 %).'},
+            {id:'ter',title:'TER',sheet:'Fondos Santalucia',select:fund=>canEditTer(fund)&&!Number.isFinite(houseInfo(fund).ter),fields:fund=>input('ter','TER anual (%)',houseInfo(fund).ter,'type="number" min="0" step="any"'),help:'Fondos y otros vehículos que publican TER. Introduce el porcentaje anual.'}
+        ];
+        if(!window.APP_EXCEL_ONLY)groups.push({id:'yahoo',title:'Tickers Yahoo',sheet:'Yahoo tickers',select:fund=>!state.yahooTickers.get(fund.isin),fields:fund=>input('ticker','Ticker Yahoo',state.yahooTickers.get(fund.isin)||'')});
+        return groups.filter(group=>!focused||group.id==='classification').map(group=>{
+            const rows=funds.filter(group.select);
+            const forms=rows.map((fund,index)=>`<form data-pending-asset="${esc(fund.isin)}" ${focused&&index===0?'data-parameter-focus':''}><header><strong>${esc(fund.isin)} · ${esc(fund.name)}</strong><small>${money(fund.amount)}</small></header><div class="overview-pending-fields">${group.fields(fund)}</div><button type="submit">${window.APP_CONFIDENTIAL?'Guardar activo':'Aplicar activo'}</button></form>`).join('');
+            return `<section class="overview-parameter-section"><h3>${group.title} · ${rows.length}</h3><p class="overview-context">Hoja «${group.sheet}». ${group.help||''}</p><div class="overview-pending-assets">${forms||'<p>Sin activos pendientes.</p>'}</div></section>`;
+        }).join('');
     }
     function preparePendingForm(form){
         const isin=form.dataset.pendingAsset,fund=data().funds.find(item=>item.isin===isin);if(!fund)throw Error('El activo ya no está en posiciones.');
         const read=name=>form.elements.namedItem(name)?.value.trim()||'',number=name=>{const raw=read(name),value=raw===''?NaN:Number(raw.replace(',','.'));if(raw!==''&&!Number.isFinite(value))throw Error(`Valor numérico no válido en ${name} (${isin}).`);return value;};
         const changed=name=>form.elements.namedItem(name)?.dataset.pendingDirty==='true',mapping={...(effectiveCategories().get(isin)||{isin,instrument:fund.name,productType:fund.productType||''})};
-        const type=read('type'),generic=read('generic'),duration=number('duration'),ytm=number('ytm'),ter=number('ter'),ticker=read('ticker').toUpperCase();
-        if((changed('type')||changed('generic'))&&(!type||!generic))throw Error(`Completa tipo y categoría de ${isin}.`);
+        const type=read('type')||fund.classification?.type,generic=read('generic')||fund.classification?.generic,duration=number('duration'),ytm=number('ytm'),ter=number('ter'),ticker=read('ticker').toUpperCase();
+        if((changed('type')||changed('generic'))&&(!read('type')||!read('generic')))throw Error(`Completa tipo y categoría de ${isin}.`);
         if((changed('duration')||changed('ytm'))&&type!=='RF')throw Error(`Selecciona RF para introducir duración o YTM en ${isin}.`);
+        if(changed('ter')&&!canEditTer(fund))throw Error(`Este activo no requiere TER (${isin}).`);
         if(duration<0||ter<0)throw Error(`La duración y el TER no pueden ser negativos (${isin}).`);
         if(ticker&&!/^[A-Z0-9^=._-]+$/.test(ticker))throw Error(`Ticker Yahoo no válido (${isin}).`);
         const exposures=['eurExpo','usdExpo','otherExpo'];
         if(exposures.some(changed)){for(const key of exposures)mapping[key]=number(key);if(exposures.some(key=>Number.isFinite(mapping[key]))&&!OverviewCore.exposureMix(mapping))throw Error(`Completa EUR, USD y Otras para ${isin}: deben sumar 1 o 100.`);}
         if(changed('type')||changed('generic'))Object.assign(mapping,{type,generic,assetType:{RF:'RENTA FIJA',RV:'RENTA VARIABLE',Otros:'OTROS'}[type]});
         return ()=>{
-            state.categories.set(isin,mapping);markDirty('mapping');
+            if(changed('type')||changed('generic')||exposures.some(changed)){state.categories.set(isin,mapping);markDirty('mapping');}
             if(changed('duration')||changed('ytm')){const prior=GdcModel.state.rfMetrics[`F:${isin}`]||{};GdcModel.mergeRfMetrics([[`F:${isin}`,{duration:changed('duration')?(Number.isFinite(duration)?duration:null):prior.duration,ytm:changed('ytm')?(Number.isFinite(ytm)?ytm:null):prior.ytm}]],{replace:true});markDirty('rf');}
             if(changed('ter')){state.houseFunds.set(isin,{...state.houseFunds.get(isin),ter});markDirty('house');}
             if(changed('ticker')){if(ticker)state.yahooTickers.set(isin,ticker);else state.yahooTickers.delete(isin);markDirty('yahoo');}
@@ -490,7 +577,22 @@ if(!row.model)return '<p class="overview-warning">Sin modelo GDC/GICI del perfil
             state.sourceSaveStatus=await SharedData.saveCategoryView(view);render();
         }catch(error){state.sourceSaveStatus=error.name==='AbortError'?'Guardado cancelado; origen sin modificar.':error.message;const status=root.querySelector('[data-category-save-status]');if(status)status.textContent=state.sourceSaveStatus;const general=root.querySelector('#overviewStatus');if(general)general.textContent=state.sourceSaveStatus;}
     }
+    function focusedCash(row,result){
+        const accounts=new Set(row.accountNumbers);
+        const accountOptions=result.balanceMatch.unmatchedBalances.map(id=>{
+            const balance=state.balances.find(item=>OverviewCore.id(item.account)===id);
+            return `<option value="${esc(id)}">${esc(balance?.account||id)} · ${esc(balance?.description||'')}</option>`;
+        }).join('');
+        const matches=[...accounts].filter(account=>result.balanceMatch.unmatchedPositions.includes(account));
+        const value=state.cashOverrides.get(row.account);
+        return `<section class="overview-parameter-section" data-parameter-focus><h3>Efectivo de ${esc(row.client?.name||row.account)}</h3><p class="overview-context">Cuenta ${esc(row.account)}. Enlaza la subcuenta de saldos correspondiente o confirma el importe en EUR para esta sesión.</p>${accountOptions?matches.map(account=>`<label>Asignar saldo a ${esc(account)} <select data-balance-link="${esc(account)}"><option value="">Seleccionar cuenta</option>${accountOptions}</select></label>`).join(''):''}<label>Efectivo confirmado (€) <input data-cash="${esc(row.account)}" type="number" min="0" step="0.01" value="${Number.isFinite(value)?value:''}" placeholder="${row.cashKnown?esc(row.cash):'Pendiente'}"></label>${result.cashUnresolved.length?'<button type="button" class="overview-link" data-fix-kind="dates">Revisar fechas y tipos de cambio</button>':''}</section>`;
+    }
     function parameters(result){
+        const focus=parameterFocus&&result.accounts.find(row=>row.account===parameterFocus.account);
+        if(focus){
+            const heading=`<p class="overview-context">Cuenta seleccionada: ${esc(focus.client?.name||focus.account)} · ${esc(focus.account)} <button type="button" class="overview-link" data-clear-parameter-focus>Ver todas las parametrizaciones</button></p>`;
+            return heading+(parameterFocus.kind==='cash'?focusedCash(focus,result):pendingAssets(result,focus));
+        }
         const unmatched=result.balanceMatch.unmatchedPositions,balances=result.balanceMatch.unmatchedBalances;
         const eurBalances=OverviewCore.convertBalances(state.balances,state.fxRates).amounts;
         const cashAccounts=[...new Set(state.balances.map(item=>OverviewCore.id(item.account)))];
@@ -617,9 +719,9 @@ if(!row.model)return '<p class="overview-warning">Sin modelo GDC/GICI del perfil
         const root=document.getElementById('overviewData');if(!root)return;
         root.innerHTML=`<h2 id="overviewDataTitle">Archivos del panel patrimonial</h2><div class="overview-sources"><div><span>Posiciones</span><strong>${state.positionsFile?esc(state.positionsFile):'Pendiente'}</strong><button data-open-positions><i class="fa-solid fa-upload" aria-hidden="true"></i> Importar posiciones</button></div><div><span>Control de clientes</span><strong>${state.controlFile?`${state.clients.length} registros · ${esc(state.controlFile)}`:'Pendiente'}</strong><label><i class="fa-solid fa-file-excel" aria-hidden="true"></i> Importar Excel<input type="file" data-import-control accept=".xlsx,.xls" hidden></label></div><div><span>Categorización</span><strong>${result.funds.length-result.unknownCategories.length}/${result.funds.length} activos clasificados${state.categoryFile?` · ${esc(state.categoryFile)}`:''}${state.categoryDirty?(window.APP_CONFIDENTIAL?' · Cambios sin guardar en origen':' · Cambios sin exportar'):''}</strong><label><i class="fa-solid fa-file-excel" aria-hidden="true"></i> Importar Excel<input type="file" data-import-categories accept=".xlsx,.xls" hidden></label><button data-export-categories title="Descargar categorización y base RF actualizadas"><i class="fa-solid fa-download" aria-hidden="true"></i> Descargar</button></div></div><p class="overview-privacy">Los datos personales se procesan solo en esta sesión del navegador. No se guardan en el servidor ni en el repositorio. <button data-clear-control>Retirar control de clientes</button></p><p class="overview-status" role="status"></p>`;
         root.querySelector('.overview-sources').insertAdjacentHTML('beforeend',`<div><span>Saldos</span><strong>${state.balanceFile?`${state.balances.length} subcuentas · ${esc(state.balanceFile)}`:'Pendiente'}</strong><label><i class="fa-solid fa-file-excel" aria-hidden="true"></i> Importar Excel<input type="file" data-import-balances accept=".xlsx,.xls" hidden></label></div>`);
-        root.querySelector('.overview-sources').insertAdjacentHTML('afterend',`<div class="overview-valuation-dates"><label>Fecha de posiciones <input type="date" data-valuation-date="positions" value="${inputDate(state.positionsDate)}"><small>${esc(state.positionsDateSource||'Pendiente')}</small></label><label>Fecha de saldos <input type="date" data-valuation-date="balances" value="${inputDate(state.balanceDate)}"><small>${esc(state.balanceDateSource||'Pendiente')}</small></label><span>Confirma ambas fechas contra los extractos: igualarlas manualmente acredita solo la fecha declarada, no que las valoraciones sean idénticas.</span></div>`);
+        root.querySelector('.overview-sources').insertAdjacentHTML('afterend',`<div class="overview-valuation-dates"><label>Fecha de posiciones <input type="date" data-valuation-date="positions" value="${inputDate(state.positionsDate)}"><small>${esc(state.positionsDateSource||'Pendiente')}</small></label><label>Fecha de saldos <input type="date" data-valuation-date="balances" value="${inputDate(state.balanceDate)}"><small>${esc(state.balanceDateSource||'Pendiente')}</small></label><span>Si el extracto no indica fecha, se usa hoy. Comprueba las fechas antes de usar la conciliación; igualarlas solo confirma la fecha declarada.</span></div>`);
         const currencies=[...new Set(state.balances.filter(row=>row.currency!=='EUR').map(row=>row.currency))];
-        if(state.balances.length)root.querySelector('.overview-valuation-dates').insertAdjacentHTML('afterend',`<div class="overview-fx"><span>Valoración: posiciones ${date(state.positionsDate)} · saldos ${date(state.balanceDate)}</span>${currencies.map(currency=>`<label>1 EUR = <input type="number" step="any" min="0.000001" data-fx="${esc(currency)}" value="${Number.isFinite(state.fxRates[currency])?state.fxRates[currency]:''}" placeholder="Pendiente"> ${esc(currency)} <small>${esc(state.fxSource[currency]||'Manual')}</small></label>`).join('')}<span>${result.cashUnresolved.length?'Hay saldos sin convertir. Revisa los cambios.':'Todos los saldos en divisa convertidos.'}</span></div>`);
+        if(state.balances.length)root.querySelector('.overview-valuation-dates').insertAdjacentHTML('afterend',`<div class="overview-fx"><span>Valoración: posiciones ${date(state.positionsDate)} · saldos ${date(state.balanceDate)}</span>${currencies.map(currency=>`<label>1 EUR = <input type="number" step="any" min="0.000001" data-fx="${esc(currency)}" value="${Number.isFinite(state.fxRates[currency])?state.fxRates[currency]:''}" placeholder="Pendiente"> ${esc(currency)} <small>${esc(state.fxSource[currency]||'Manual')}</small></label>`).join('')}<span>${result.cashUnresolved.length?'Hay saldos sin convertir. Revisa los cambios.':'Todos los saldos en divisa convertidos.'}</span>${currencies.length?'<span>Usa el tipo del custodio para la fecha de valoración del saldo.</span>':''}</div>`);
         if(location.hostname.endsWith('.vercel.app'))root.querySelector('.overview-privacy').insertAdjacentText('beforeend',' Antes de importar datos reales en una vista previa de Vercel, confirma el control de acceso corporativo.');
     }
     function bindSourceControls(root){
@@ -701,12 +803,14 @@ if(!row.model)return '<p class="overview-warning">Sin modelo GDC/GICI del perfil
                 SharedData.saveBloomberg(isins).then(message=>{state.bloombergStatus=message;render();}).catch(error=>{state.bloombergStatus=error.message;const current=root.querySelector('[data-bloomberg-status]');if(current)current.textContent=error.message;}).finally(()=>{saveBloomberg.disabled=false;});
                 return;
             }
-            if(event.target.closest('[data-tab],[data-category-view],[data-client],[data-fund],[data-open-planning]')&&root.querySelector('[data-pending-asset][data-dirty=true]')){try{flushCategoryForms(root);}catch(error){root.querySelector('#overviewStatus').textContent=error.message;return;}}
+            if(event.target.closest('[data-tab],[data-category-view],[data-client],[data-fund],[data-open-planning],[data-fix-kind]')&&root.querySelector('[data-pending-asset][data-dirty=true]')){try{flushCategoryForms(root);}catch(error){root.querySelector('#overviewStatus').textContent=error.message;return;}}
 
             if(event.target.closest('[data-clear-balance-links]')){state.balanceLinks={};render();return;}
             if(event.target.closest('[data-export-balance-links]')){exportBalanceLinks();return;}
             const levelSort=event.target.closest('[data-level-sort]');if(levelSort){const key=levelSort.dataset.levelSort;state.levelDescending=state.levelSort===key?!state.levelDescending:true;state.levelSort=key;render();return;}
-            const tab=event.target.closest('[data-tab]');if(tab){state.tab=tab.dataset.tab;state.search='';render();return;}
+            const fix=event.target.closest('[data-fix-kind]');if(fix){openVerification(fix,root);return;}
+            if(event.target.closest('[data-clear-parameter-focus]')){parameterFocus=null;render();return;}
+            const tab=event.target.closest('[data-tab]');if(tab){parameterFocus=null;state.tab=tab.dataset.tab;state.search='';render();return;}
             const openPlanning=event.target.closest('[data-open-planning]');if(openPlanning){state.selected=openPlanning.dataset.openPlanning;state.tab='planning';state.search='';render();return;}
             if(event.target.closest('[data-plan-action]')&&FinancialPlanning.handleClick(event,data(),render))return;
             const categoryView=event.target.closest('[data-category-view]');if(categoryView){state.categoryView=categoryView.dataset.categoryView;render();return;}
@@ -733,6 +837,7 @@ if(!row.model)return '<p class="overview-warning">Sin modelo GDC/GICI del perfil
             for(const [selector,key] of [['[data-fund-type]','fundType'],['[data-fund-product]','fundProduct'],['[data-fund-category]','fundCategory'],['[data-fund-sort]','fundSort'],['[data-validity-type]','validityType'],['[data-validity-status]','validityStatus']])if(event.target.matches(selector)){state[key]=event.target.value;render();return;}
         });
         root.addEventListener('input',event=>{
+            if(event.target.matches('[data-rv-target]')){updatePositionSimulator(event.target);return;}
             const pending=event.target.closest('[data-pending-asset]');if(pending){pending.dataset.dirty='true';event.target.dataset.pendingDirty='true';}
             const form=event.target.closest('.overview-map-form');if(form)form.dataset.dirty='true';
             if(event.target.matches('[data-account-filter]')){const query=OverviewCore.id(event.target.value),select=event.target.nextElementSibling;for(const option of select.options)option.hidden=!!option.value&&!OverviewCore.id(option.textContent).includes(query);return;}
