@@ -31,7 +31,7 @@ const SharedData=(()=>{
   const grid=name=>XLSX.utils.sheet_to_json(sheet(name),{header:1,defval:null,range:0});
   let valid=true;
   if(role==='gdc'||role==='gici')valid=ModelPortfolioCore.parseGrid(grid('Carteras Modelo')).length>0;
-  if(role==='categories')valid=sheetRowsFromHeader(book,findSheet(book,['Categorización'])).some(row=>normalizeIsin(looseRowValue(row,['ISIN'])));
+  if(role==='categories'){OverviewPanel.readFxSheet(book);valid=sheetRowsFromHeader(book,findSheet(book,['Categorización'])).some(row=>normalizeIsin(looseRowValue(row,['ISIN'])));}
   if(role==='control')valid=grid('Control DNI & TEST').slice(3).some(row=>row[2]||row[60]);
   if(role==='balances')valid=OverviewCore.parseBalanceRows(bestRowsByDetectedHeader(book,OverviewCore.balanceHeaders),parseRankingNumber).length>0;
   if(role==='positions')valid=bestRowsByDetectedHeader(book,OverviewCore.positionHeaders).some(row=>normalizeIsin(OverviewCore.field(row,OverviewCore.positionColumns.isin)));
@@ -302,7 +302,7 @@ const SharedData=(()=>{
    state.batch='';announce(`Guardado completado en ${handle.name}: ${result.changes} celdas verificadas. Hojas: ${sheets.join(', ')}. OneDrive sincronizará el archivo con SharePoint; comprueba su estado de sincronización.`);return state.notice;
   },{title:'Guardando cambios en la BBDD de origen',done:result=>result});}catch(error){announce(`No se ha completado el guardado: ${error.message}`);throw error;}finally{state.busy=false;render();}
  }
- const categorySpecs={mapping:{name:'Categorización',keys:['ISIN']},yahoo:{name:'Yahoo tickers',keys:['ISIN']},rf:{name:'Renta fija',keys:['Tipo','Identificador'],percentPoints:['YTM (%)']},bands:{name:'Limites RV',keys:['Perfil'],percentPoints:['Banda inferior','Banda superior','Max RV']},house:{name:'Fondos Santalucia',keys:['ISIN'],percentPoints:['TER (%)']},cash:{name:'Correspondencias efectivo',keys:['Cuenta efectivo'],replaceRows:true}};
+ const categorySpecs={mapping:{name:'Categorización',keys:['ISIN']},yahoo:{name:'Yahoo tickers',keys:['ISIN']},rf:{name:'Renta fija',keys:['Tipo','Identificador'],percentPoints:['YTM (%)']},bands:{name:'Limites RV',keys:['Perfil'],percentPoints:['Banda inferior','Banda superior','Max RV']},house:{name:'Fondos Santalucia',keys:['ISIN'],percentPoints:['TER (%)']},cash:{name:'Correspondencias efectivo',keys:['Cuenta efectivo'],replaceRows:true},fx:{name:'Tipos de cambio',keys:['Fecha','Divisa']}};
  function prepareExposureUnits(original,updated){
   const source=original.Sheets[findSheet(original,['Categorización'])],target=updated.Sheets['Categorización'];if(!source||!target)return;
   const rows=XLSX.utils.sheet_to_json(source,{header:1,defval:null,raw:true,range:0}),display=XLSX.utils.sheet_to_json(source,{header:1,defval:null,raw:false,range:0}),header=rows[0]||[],names=['EUR EXPO','USD EXPO','OTROS EXPO'],columns=names.map(name=>header.findIndex(value=>String(value||'').trim().toUpperCase()===name||(name==='OTROS EXPO'&&['OTROS EXP','OTROS EX'].includes(String(value||'').trim().toUpperCase())))),isinCol=header.findIndex(value=>String(value||'').trim().toUpperCase()==='ISIN'),sourceSum=header.findIndex(value=>String(value||'').trim().toLowerCase()==='eur+usd');
@@ -330,6 +330,20 @@ const SharedData=(()=>{
    }
   }
  }
+ function preserveFxDateCells(original,book){
+  const name='Tipos de cambio',source=original.Sheets[findSheet(original,[name])];
+  if(!source)return;
+  const target=book.Sheets[name];
+  const [headers=[],...rows]=XLSX.utils.sheet_to_json(source,{header:1,defval:null,raw:true,range:0});
+  const dateColumn=headers.findIndex(header=>core.key(header)==='fecha'),currencyColumn=headers.findIndex(header=>core.key(header)==='divisa');
+  if(dateColumn<0||currencyColumn<0)throw Error('Tipos de cambio: no se encuentran Fecha y Divisa en el Excel de origen.');
+  const dates=new Map(rows.map(row=>[`${OverviewPanel.fxDateKey(row[dateColumn],Boolean(original.Workbook?.WBProps?.date1904))}|${String(row[currencyColumn]??'').trim().toUpperCase()}`,row[dateColumn]]));
+  const grid=XLSX.utils.sheet_to_json(target,{header:1,defval:null,raw:true,range:0});
+  for(let index=1;index<grid.length;index++){
+   const [day,currency]=grid[index],prior=dates.get(`${day}|${currency}`);
+   if(prior!=null)target[XLSX.utils.encode_cell({r:index,c:0})]={t:typeof prior==='number'?'n':'s',v:prior,_sourceKeep:true};
+  }
+ }
  async function saveCategoryView(view){
   const views=view==='pending'?OverviewPanel.dirtyViews():view?[view]:Object.keys(categorySpecs);
   if(views.some(key=>!categorySpecs[key]))throw Error('Sección de categorización desconocida.');
@@ -337,6 +351,7 @@ const SharedData=(()=>{
   const specs=views.map(key=>categorySpecs[key]);
   const message=await save('categories',original=>{
    const book=OverviewPanel.exportCategories({returnWorkbook:true});
+   if(views.includes('fx'))preserveFxDateCells(original,book);
    if(views.includes('mapping'))prepareExposureUnits(original,book);
    else if(views.some(key=>['yahoo','rf','house'].includes(key))){
     // Append new position identifiers without saving unrelated draft classifications.

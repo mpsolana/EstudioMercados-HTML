@@ -28,6 +28,12 @@ Pulsa **Actualizar** cuando OneDrive haya terminado de sincronizar. Revisa la se
 
 Cuando el navegador permite vincular una carpeta, se solicita permiso de **lectura**. Si esa función está deshabilitada, utiliza la selección manual de carpeta o **Elegir archivos**; tendrás que volver a seleccionarlos para actualizar. No cambies las protecciones de Brave ni las políticas corporativas para activar esta función. Los permisos, selecciones y archivos cargados se mantienen en memoria durante esta sesión.
 
+## Tipos de cambio
+
+El Excel de Categorización puede incluir la hoja **Tipos de cambio** con las columnas **Fecha**, **Divisa**, **Unidades por EUR** y **Fuente**. Introduce una fila por fecha y divisa, con un tipo positivo. Por ejemplo, 1,20 para USD significa que 1 EUR equivale a 1,20 USD. Se utiliza únicamente la fecha de valoración declarada en Saldos. Si falta la cotización de ese día, el saldo queda pendiente de conversión.
+
+También puedes introducir el tipo y su fuente en **Carga Datos → Archivos del panel patrimonial** y pulsar **Guardar tipos de cambio**. Si la hoja falta, se crea al guardar. El programa utiliza el Excel local y conserva las cotizaciones históricas.
+
 ## Guardar en el origen
 
 En Categorización, cada sección (clasificación por ISIN, YTM/duración, límites RV, fondos de la casa y tickers Yahoo) tiene un botón **Guardar cambios**. Todos esos botones guardan juntos los cambios pendientes de Categorización y Parametrización en el Excel de categorización que se cargó. El botón **Aplicar ISIN** conserva la edición en pantalla; **Guardar cambios** también recoge los formularios de ISIN editados que aún no hayas aplicado.

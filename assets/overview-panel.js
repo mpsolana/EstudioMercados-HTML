@@ -23,6 +23,64 @@ const OverviewPanel=(()=>{
         }
         return toDate(value);
     }
+    const fxSheetName='Tipos de cambio';
+    const fxHeaders=['Fecha','Divisa','Unidades por EUR','Fuente'];
+    const fxHistory=new Map();
+    function fxDateKey(value,date1904=false){
+        if(typeof value==='number'){
+            const parsed=XLSX.SSF.parse_date_code(value,{date1904});
+            return parsed?inputDate(new Date(parsed.y,parsed.m-1,parsed.d,12)):'';
+        }
+        return inputDate(extractValuationDate(value));
+    }
+    function readFxSheet(workbook){
+        const name=findSheet(workbook,[fxSheetName]);
+        const items=new Map();
+        if(!name)return items;
+        const [headers=[],...rows]=XLSX.utils.sheet_to_json(workbook.Sheets[name],{header:1,raw:true,defval:null,range:0});
+        const columns=fxHeaders.map(header=>headers.findIndex(item=>OverviewCore.key(item)===OverviewCore.key(header)));
+        if(columns.some(index=>index<0))throw Error('Tipos de cambio: usa las columnas Fecha, Divisa, Unidades por EUR y Fuente.');
+        for(const [index,row] of rows.entries()){
+            const [dateValue,code,amount,origin]=columns.map(column=>row[column]);
+            if([dateValue,code,amount,origin].every(value=>value==null||String(value).trim()===''))continue;
+            const day=fxDateKey(dateValue,Boolean(workbook.Workbook?.WBProps?.date1904)),currency=String(code??'').trim().toUpperCase();
+            const rate=exposure(amount),source=String(origin??'').trim();
+            if(!day||!/^[A-Z]{3}$/.test(currency)||currency==='EUR'||!Number.isFinite(rate)||rate<=0||!source)throw Error(`Tipos de cambio, fila ${index+2}: indica fecha, divisa distinta de EUR, tipo positivo y fuente.`);
+            const key=`${day}|${currency}`;
+            if(items.has(key))throw Error(`Tipos de cambio: hay dos filas para ${currency} el ${day}.`);
+            items.set(key,{day,currency,rate,source});
+        }
+        return items;
+    }
+    function applyValuationRates(){
+        if(!window.APP_EXCEL_ONLY)return;
+        const day=inputDate(state.balanceDate);
+        state.fxRates={};state.fxSource={};
+        if(!day)return;
+        for(const currency of new Set(state.balances.map(row=>row.currency))){
+            const item=fxHistory.get(`${day}|${currency}`);
+            if(item){state.fxRates[currency]=item.rate;state.fxSource[currency]=item.source;}
+        }
+    }
+    function saveValuationRate(field,root){
+        const day=inputDate(state.balanceDate),currency=field.dataset.fx??field.dataset.fxSource;
+        const rateField=root.querySelector(`[data-fx="${currency}"]`),sourceField=root.querySelector(`[data-fx-source="${currency}"]`);
+        const rate=rateField.valueAsNumber,source=sourceField.value.trim();
+        if(!day||!Number.isFinite(rate)||rate<=0||!source){
+            rateField.dataset.fxPending='true';
+            root.querySelector('.overview-status').textContent='Indica la fecha de saldos, un tipo positivo y su fuente.';
+            return false;
+        }
+        delete rateField.dataset.fxPending;
+        const key=`${day}|${currency}`,previous=fxHistory.get(key);
+        if(previous?.rate!==rate||previous?.source!==source){
+            fxHistory.set(key,{day,currency,rate,source});
+            markDirty('fx');applyValuationRates();
+        }
+        root.querySelector('.overview-status').textContent='';
+        root.querySelector('[data-fx-summary]').textContent=cashResult().unresolved.length?'Hay saldos sin convertir para esta fecha.':'Todos los saldos en divisa convertidos.';
+        return true;
+    }
     function todayValuation(){const now=new Date();now.setHours(12,0,0,0);return now;}
     const fileDate=name=>{const match=String(name||'').match(/(?:^|\D)(\d{2})(\d{2})(20\d{2})(?:\D|$)/);if(!match)return null;const date=new Date(+match[3],+match[2]-1,+match[1]);return date.getFullYear()===+match[3]&&date.getMonth()===+match[2]-1&&date.getDate()===+match[1]?date:null;};
     const plusMonths=(value,months)=>{const start=toDate(value);if(!start||!Number.isFinite(months)||months<=0)return null;const first=new Date(start.getFullYear(),start.getMonth()+months,1),lastDay=new Date(first.getFullYear(),first.getMonth()+1,0).getDate();return new Date(first.getFullYear(),first.getMonth(),Math.min(start.getDate(),lastDay));};
@@ -117,7 +175,7 @@ const OverviewPanel=(()=>{
         const asOf=dates.length?new Date(Math.min(...dates.map(Number))):new Date();
         const start=new Date(asOf);start.setDate(start.getDate()-14);
         const end=new Date(asOf);end.setDate(end.getDate()+2);
-        if(window.APP_EXCEL_ONLY){for(const currency of currencies)if(!Number.isFinite(state.fxRates[currency]))state.fxSource[currency]='Pendiente: introduce el tipo de cambio del Excel en el panel';render();return;}
+        if(window.APP_EXCEL_ONLY){applyValuationRates();render();return;}
         await Promise.all(currencies.filter(currency=>!Number.isFinite(state.fxRates[currency])).map(async currency=>{
             try{
                 const prices=await MarketData.prices(`EUR${currency}=X`,start.toISOString().slice(0,10),end.toISOString().slice(0,10));
@@ -129,6 +187,7 @@ const OverviewPanel=(()=>{
         render();
     }
     function loadCategoriesWorkbook(workbook,fileName){
+        const rates=readFxSheet(workbook);
         const sheet=findSheet(workbook,['Categorización','Categorizacion']);
         if(!sheet)throw new Error('Falta la hoja Categorización con una columna ISIN.');
         const rows=sheetRowsFromHeader(workbook,sheet),next=new Map();
@@ -139,6 +198,7 @@ const OverviewPanel=(()=>{
             const assetType=String(row['Tipo Activo']??row['TIPO ACTIVO']??looseRowValue(row,['Tipo','RV/RF'])??'').trim();
             next.set(isin,{isin,generic,benchCategory:String(looseRowValue(row,['TIPO ACTIVO VS BENCH'])||'').trim(),type:categoryType(assetType),assetType:assetType||'',productType:String(looseRowValue(row,['TIPO PRODUCTO'])||'').trim(),instrument:String(looseRowValue(row,['INSTRUMENTO','Nombre'])||'').trim(),currency:String(looseRowValue(row,['DIVISA'])||'').trim(),hedge:String(looseRowValue(row,['HEDGE'])||'').trim(),strategy:String(looseRowValue(row,['ESTRATEGIA DE INVERSIÓN','ESTRATEGIA DE INVERSION'])||'').trim(),eurExpo:exposure(looseRowValue(row,['EUR EXPO'])),usdExpo:exposure(looseRowValue(row,['USD EXPO'])),otherExpo:exposure(looseRowValue(row,['OTROS EXPO','OTROS EXP','OTROS EX']))});
         }
+        fxHistory.clear();for(const [key,item] of rates)fxHistory.set(key,item);applyValuationRates();
         state.categories=next;state.categoryFile=fileName;state.categoryDirty=false;state.sourceSaveStatus='';dirtyViews.clear();
         const yahooSheet=findSheet(workbook,['Yahoo tickers','Tickers Yahoo']);
         state.yahooTickers=new Map(yahooSheet?sheetRowsFromHeader(workbook,yahooSheet).map(row=>[normalizeIsin(looseRowValue(row,['ISIN'])),String(looseRowValue(row,['Ticker Yahoo','Ticker YF'])||'').trim().toUpperCase()]).filter(([isin,ticker])=>isin&&ticker):[]);
@@ -197,6 +257,8 @@ const OverviewPanel=(()=>{
         const savedLinks={...state.balanceLinks,...OverviewCore.matchBalanceAccounts(state.positions,state.balances,state.balanceLinks,state.clients).links};
         const links=[['Cuenta efectivo','Cuenta valores'],...Object.entries(savedLinks).sort(([a],[b])=>a.localeCompare(b))];
         XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet(links),'Correspondencias efectivo');
+        const rates=[...fxHistory.values()].sort((a,b)=>a.day.localeCompare(b.day)||a.currency.localeCompare(b.currency));
+        XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([fxHeaders,...rates.map(({day,currency,rate,source})=>[day,currency,rate,source])]),fxSheetName);
         if(returnWorkbook)return workbook;
         XLSX.writeFile(workbook,'Categorizacion_carteras.xlsx');
         if(!window.APP_CONFIDENTIAL)state.categoryDirty=false;render();
@@ -245,6 +307,7 @@ const OverviewPanel=(()=>{
         const converted=OverviewCore.convertBalances(state.balances,state.fxRates);
         const matching=OverviewCore.matchBalanceAccounts(state.positions,state.balances,state.balanceLinks,state.clients),amounts={};
         for(const [source,target] of Object.entries(matching.links))if(Object.prototype.hasOwnProperty.call(converted.amounts,source))amounts[target]=(amounts[target]||0)+converted.amounts[source];
+        for(const item of converted.unresolved){const target=matching.links[OverviewCore.id(item.account)];if(target)amounts[target]=NaN;}
         return {...converted,...matching,amounts:{...amounts,...Object.fromEntries([...state.cashOverrides].map(([account,value])=>[OverviewCore.id(account),value]))}};
     }
     async function loadYahooSeries(){
@@ -722,20 +785,34 @@ if(!row.model)return '<p class="overview-warning">Sin modelo GDC/GICI del perfil
         root.innerHTML=`<h2 id="overviewDataTitle">Archivos del panel patrimonial</h2><div class="overview-sources"><div><span>Posiciones</span><strong>${state.positionsFile?esc(state.positionsFile):'Pendiente'}</strong><button data-open-positions><i class="fa-solid fa-upload" aria-hidden="true"></i> Importar posiciones</button></div><div><span>Control de clientes</span><strong>${state.controlFile?`${state.clients.length} registros · ${esc(state.controlFile)}`:'Pendiente'}</strong><label><i class="fa-solid fa-file-excel" aria-hidden="true"></i> Importar Excel<input type="file" data-import-control accept=".xlsx,.xls" hidden></label></div><div><span>Categorización</span><strong>${result.funds.length-result.unknownCategories.length}/${result.funds.length} activos clasificados${state.categoryFile?` · ${esc(state.categoryFile)}`:''}${state.categoryDirty?(window.APP_CONFIDENTIAL?' · Cambios sin guardar en origen':' · Cambios sin exportar'):''}</strong><label><i class="fa-solid fa-file-excel" aria-hidden="true"></i> Importar Excel<input type="file" data-import-categories accept=".xlsx,.xls" hidden></label><button data-export-categories title="Descargar categorización y base RF actualizadas"><i class="fa-solid fa-download" aria-hidden="true"></i> Descargar</button></div></div><p class="overview-privacy">Los datos personales se procesan solo en esta sesión del navegador. No se guardan en el servidor ni en el repositorio. <button data-clear-control>Retirar control de clientes</button></p><p class="overview-status" role="status"></p>`;
         root.querySelector('.overview-sources').insertAdjacentHTML('beforeend',`<div><span>Saldos</span><strong>${state.balanceFile?`${state.balances.length} subcuentas · ${esc(state.balanceFile)}`:'Pendiente'}</strong><label><i class="fa-solid fa-file-excel" aria-hidden="true"></i> Importar Excel<input type="file" data-import-balances accept=".xlsx,.xls" hidden></label></div>`);
         root.querySelector('.overview-sources').insertAdjacentHTML('afterend',`<div class="overview-valuation-dates"><label>Fecha de posiciones <input type="date" data-valuation-date="positions" value="${inputDate(state.positionsDate)}"><small>${esc(state.positionsDateSource||'Pendiente')}</small></label><label>Fecha de saldos <input type="date" data-valuation-date="balances" value="${inputDate(state.balanceDate)}"><small>${esc(state.balanceDateSource||'Pendiente')}</small></label><span>Si el extracto no indica fecha, se usa hoy. Comprueba las fechas antes de usar la conciliación; igualarlas solo confirma la fecha declarada.</span></div>`);
-        const currencies=[...new Set(state.balances.filter(row=>row.currency!=='EUR').map(row=>row.currency))];
-        if(state.balances.length)root.querySelector('.overview-valuation-dates').insertAdjacentHTML('afterend',`<div class="overview-fx"><span>Valoración: posiciones ${date(state.positionsDate)} · saldos ${date(state.balanceDate)}</span>${currencies.map(currency=>`<label>1 EUR = <input type="number" step="any" min="0.000001" data-fx="${esc(currency)}" value="${Number.isFinite(state.fxRates[currency])?state.fxRates[currency]:''}" placeholder="Pendiente"> ${esc(currency)} <small>${esc(state.fxSource[currency]||'Manual')}</small></label>`).join('')}<span>${result.cashUnresolved.length?'Hay saldos sin convertir. Revisa los cambios.':'Todos los saldos en divisa convertidos.'}</span>${currencies.length?'<span>Usa el tipo del custodio para la fecha de valoración del saldo.</span>':''}</div>`);
+        const currencies=[...new Set(state.balances.filter(row=>row.currency!=='EUR').map(row=>row.currency))].sort();
+        if(currencies.length){
+            const rows=currencies.map(currency=>`<tr><th scope="row">${esc(currency)}</th><td><input aria-label="Unidades de ${esc(currency)} por EUR" type="number" step="any" min="0.000001" data-fx="${esc(currency)}" value="${Number.isFinite(state.fxRates[currency])?state.fxRates[currency]:''}" placeholder="Pendiente" ${window.APP_EXCEL_ONLY&&!state.balanceDate?'disabled':''}></td><td>${window.APP_EXCEL_ONLY?`<input type="text" data-fx-source="${esc(currency)}" aria-label="Fuente del cambio ${esc(currency)}" value="${esc(state.fxSource[currency]||'')}" placeholder="Custodio o referencia" ${state.balanceDate?'':'disabled'}>`:esc(state.fxSource[currency]||'Manual')}</td></tr>`).join('');
+            root.querySelector('.overview-valuation-dates').insertAdjacentHTML('afterend',`<section class="overview-fx-table"><h3>Tipos de cambio · ${date(state.balanceDate)}</h3><div class="overview-scroll"><table><thead><tr><th>Divisa</th><th>Unidades por 1 EUR</th><th>Fuente</th></tr></thead><tbody>${rows}</tbody></table></div><p data-fx-summary class="overview-context">${result.cashUnresolved.length?'Hay saldos sin convertir para esta fecha.':'Todos los saldos en divisa convertidos.'}</p>${window.APP_EXCEL_ONLY?`<p class="overview-context">Categorización → Tipos de cambio. Se aplica el registro de la fecha exacta de saldos. Indica la fuente si introduces un cambio manual.</p>${window.APP_CONFIDENTIAL?'<button type="button" class="overview-link" data-save-fx>Guardar tipos de cambio</button>':''}`:''}</section>`);
+        }
         if(location.hostname.endsWith('.vercel.app'))root.querySelector('.overview-privacy').insertAdjacentText('beforeend',' Antes de importar datos reales en una vista previa de Vercel, confirma el control de acceso corporativo.');
     }
     function bindSourceControls(root){
         if(!root)return;
-        root.addEventListener('click',event=>{
+        root.addEventListener('click',async event=>{
+            const save=event.target.closest('[data-save-fx]');
+            if(save){
+                const status=root.querySelector('.overview-status');
+                if(root.querySelector('[data-fx-pending]')){status.textContent='Completa los tipos de cambio editados y sus fuentes antes de guardar.';return;}
+                if(!dirtyViews.has('fx')){status.textContent='Introduce el tipo de cambio y su fuente antes de guardar.';return;}
+                save.disabled=true;
+                try{status.textContent=await SharedData.saveCategoryView('fx');}
+                catch(error){status.textContent=error.message;}finally{save.disabled=false;}
+                return;
+            }
             if(event.target.closest('[data-open-positions]')){document.getElementById('aggregatePositionsFileInput')?.click();return;}
             if(event.target.closest('[data-export-categories]')){try{exportCategories();}catch(error){root.querySelector('.overview-status').textContent=error.message;}}
             if(event.target.closest('[data-clear-control]')){if(window.APP_CONFIDENTIAL&&typeof SharedData!=='undefined')delete SharedData.state.loaded.control;state.clients=[];state.controlFile='';state.cashOverrides.clear();render();}
         });
         root.addEventListener('change',async event=>{
             const status=root.querySelector('.overview-status');
-            if(event.target.matches('[data-valuation-date]')){const value=event.target.value,parsed=value?new Date(`${value}T12:00:00`):null;if(value&&(!Number.isFinite(+parsed)||inputDate(parsed)!==value)){status.textContent='Fecha no válida.';return;}if(event.target.dataset.valuationDate==='positions'){state.positionsDate=parsed;state.positionsDateSource=value?'Introducida por el gestor':'Pendiente';}else{state.balanceDate=parsed;state.balanceDateSource=value?'Introducida por el gestor':'Pendiente';}render();return;}
+            if(event.target.matches('[data-valuation-date]')){const value=event.target.value,parsed=value?new Date(`${value}T12:00:00`):null;if(value&&(!Number.isFinite(+parsed)||inputDate(parsed)!==value)){status.textContent='Fecha no válida.';return;}if(event.target.dataset.valuationDate==='positions'){state.positionsDate=parsed;state.positionsDateSource=value?'Introducida por el gestor':'Pendiente';}else{state.balanceDate=parsed;state.balanceDateSource=value?'Introducida por el gestor':'Pendiente';applyValuationRates();}render();return;}
+            if(window.APP_EXCEL_ONLY&&event.target.matches('[data-fx],[data-fx-source]')){saveValuationRate(event.target,root);return;}
             if(event.target.matches('[data-fx]')){const currency=event.target.dataset.fx,value=Number(event.target.value.replace(',','.'));if(!(value>0)){status.textContent='Introduce un cambio positivo: unidades de divisa por 1 EUR.';return;}state.fxRates[currency]=value;state.fxSource[currency]='Manual';render();return;}
             const control=event.target.closest('[data-import-control]'),categories=event.target.closest('[data-import-categories]'),balances=event.target.closest('[data-import-balances]');
             if(!control&&!categories&&!balances)return;try{if(control)await importControl(control.files?.[0]);else if(categories)await importCategories(categories.files?.[0]);else await importBalances(balances.files?.[0]);}catch(error){root.querySelector('.overview-status').textContent=error.message;}
@@ -752,7 +829,7 @@ if(!row.model)return '<p class="overview-warning">Sin modelo GDC/GICI del perfil
             root.querySelectorAll('.overview-map-form button[type=submit]').forEach(button=>button.textContent='Aplicar ISIN');
         }
         if(state.tab==='parameters'){
-            root.querySelector('.overview-content').insertAdjacentHTML('afterbegin',`<section class="overview-link-tools"><h3>Guardar parametrización</h3><p>Este botón guarda juntos los activos editados y las correspondencias de efectivo en el Excel de categorización. Si falta una hoja, se crea automáticamente. TER: «Fondos Santalucia»; YTM/duración: «Renta fija»; tickers: «Yahoo tickers»; clasificación: «Categorización»; cuentas: «Correspondencias efectivo».</p><p>Los nombres se comparan sin tildes, ñ, diéresis ni signos. Las coincidencias ambiguas requieren asignación manual. Las asignaciones se guardan en la hoja «Correspondencias efectivo» del Excel de categorización y se recuperan al cargarlo. Solo se guardan identificadores de cuentas.</p>${window.APP_CONFIDENTIAL?'<button type="button" data-save-category-source="pending">Guardar cambios</button>':'<button type="button" data-export-categories>Descargar Excel de categorización</button>'}<span data-category-save-status role="status">${esc(state.sourceSaveStatus||'')}</span></section>`);
+            root.querySelector('.overview-content').insertAdjacentHTML('afterbegin',`<section class="overview-link-tools"><h3>Guardar parametrización</h3><p>Este botón guarda juntos los activos editados y las correspondencias de efectivo en el Excel de categorización. Si falta una hoja, se crea automáticamente. TER: «Fondos Santalucia»; YTM/duración: «Renta fija»; tickers: «Yahoo tickers»; clasificación: «Categorización»; cuentas: «Correspondencias efectivo»; divisas: «Tipos de cambio».</p><p>Los nombres se comparan sin tildes, ñ, diéresis ni signos. Las coincidencias ambiguas requieren asignación manual. Las asignaciones se guardan en la hoja «Correspondencias efectivo» del Excel de categorización y se recuperan al cargarlo. Solo se guardan identificadores de cuentas.</p>${window.APP_CONFIDENTIAL?'<button type="button" data-save-category-source="pending">Guardar cambios</button>':'<button type="button" data-export-categories>Descargar Excel de categorización</button>'}<span data-category-save-status role="status">${esc(state.sourceSaveStatus||'')}</span></section>`);
             root.querySelectorAll('[data-balance-link],[data-balance-source]').forEach(select=>select.insertAdjacentHTML('beforebegin','<input type="search" data-account-filter aria-label="Buscar cuenta por nombre o número" placeholder="Buscar por nombre o cuenta">'));
 
         }
@@ -853,6 +930,6 @@ if(!row.model)return '<p class="overview-warning">Sin modelo GDC/GICI del perfil
         root.addEventListener('change',event=>{if(!event.target.matches('[data-search]'))return;state.search=event.target.value.trim();render();});
         render();
     }
-    return {dirtyViews:()=>[...dirtyViews],init,capturePositions,importControl,importCategories,importBalances,loadCategoriesWorkbook,exportCategories,exportMarketCatalog,exportBalanceLinks,importBalanceLinks,render,categorySaved,rfChanged:()=>markDirty('rf'),state};
+    return {readFxSheet,fxDateKey,dirtyViews:()=>[...dirtyViews],init,capturePositions,importControl,importCategories,importBalances,loadCategoriesWorkbook,exportCategories,exportMarketCatalog,exportBalanceLinks,importBalanceLinks,render,categorySaved,rfChanged:()=>markDirty('rf'),state};
 })();
 OverviewPanel.init();

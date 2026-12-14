@@ -196,7 +196,52 @@ const {chromium}=require('playwright');
   const fx=page.locator('#overviewData [data-fx="USD"]');
   await fx.fill('1.2');
   await fx.dispatchEvent('change');
+  await page.locator('#overviewData [data-fx-source="USD"]').fill('Custodio');
+  await page.locator('#overviewData [data-fx-source="USD"]').dispatchEvent('change');
   assert.equal(await page.evaluate(()=>OverviewPanel.state.fxRates.USD),1.2);
+  const originalDay=await page.locator('[data-valuation-date="balances"]').inputValue();
+  const valuation=page.locator('[data-valuation-date="balances"]');
+  await valuation.fill('2025-01-14');await valuation.dispatchEvent('change');
+  assert.equal(await page.locator('#overviewData [data-fx="USD"]').inputValue(),'');
+  await valuation.fill(originalDay);await valuation.dispatchEvent('change');
+  assert.equal(await page.locator('#overviewData [data-fx="USD"]').inputValue(),'1.2');
+  await page.evaluate(async()=>{
+   const book=XLSX.utils.book_new();
+   XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([['ISIN','Tipo Activo','TIPO ACTIVO +'],['ES0000000001','RENTA FIJA','RF']]),'Categorización');
+   const name='Categorizacion de prueba.xlsx';
+   let bytes=XLSX.write(book,{type:'array',bookType:'xlsx'});
+   window.fxTestWrites=0;
+   const handle={name,queryPermission:async()=> 'granted',getFile:async()=>new File([bytes],name),
+     createWritable:async()=>{let staged;return {write:async data=>{staged=data;},close:async()=>{bytes=staged;fxTestWrites++;}};}};
+   window.fxTestBook=()=>XLSX.read(bytes,{type:'array',cellNF:true});
+   window.fxTestReplace=async replacement=>{
+    bytes=XLSX.write(replacement,{type:'array',bookType:'xlsx'});
+    await SharedData.register('categories',await handle.getFile(),replacement);
+    SharedData.state.loaded.categories.handle=handle;
+    OverviewPanel.loadCategoriesWorkbook(replacement,name);
+   };
+   await SharedData.register('categories',await handle.getFile(),book);
+   SharedData.state.loaded.categories.handle=handle;
+  });
+  await page.getByRole('button',{name:'Guardar tipos de cambio',exact:true}).click();
+  await page.waitForFunction(()=>window.fxTestWrites===1&&!SharedData.state.busy);
+  const savedFx=await page.evaluate(()=>XLSX.utils.sheet_to_json(fxTestBook().Sheets['Tipos de cambio'],{header:1}));
+  assert.deepEqual(savedFx,[['Fecha','Divisa','Unidades por EUR','Fuente'],[originalDay,'USD',1.2,'Custodio']]);
+  await page.evaluate(()=>OverviewPanel.loadCategoriesWorkbook(fxTestBook(),'Categorizacion de prueba.xlsx'));
+  assert.equal(await page.locator('#overviewData [data-fx="USD"]').inputValue(),'1.2');
+  const serial=await page.evaluate(async day=>{
+   const book=fxTestBook(),originalDate=Math.round((Date.parse(day)-Date.UTC(1899,11,30))/86400000);
+   const sheet=XLSX.utils.aoa_to_sheet([['Fecha','Divisa','Unidades por EUR','Fuente'],[originalDate,'USD',1.2,'Custodio'],['2000-01-01','USD',1.1,'Histórico']]);
+   sheet.A2.z='dd/mm/yyyy';book.Sheets['Tipos de cambio']=sheet;
+   await fxTestReplace(book);
+   return originalDate;
+  },originalDay);
+  await page.locator('#overviewData [data-fx="USD"]').fill('1.3');
+  await page.locator('#overviewData [data-fx="USD"]').dispatchEvent('change');
+  await page.getByRole('button',{name:'Guardar tipos de cambio',exact:true}).click();
+  await page.waitForFunction(()=>window.fxTestWrites===2&&!SharedData.state.busy);
+  const updatedFx=await page.evaluate(()=>XLSX.utils.sheet_to_json(fxTestBook().Sheets['Tipos de cambio'],{header:1}));
+  assert.deepEqual(updatedFx.slice(1),[[serial,'USD',1.3,'Custodio'],['2000-01-01','USD',1.1,'Histórico']]);
   await page.getByRole('button',{name:'Retirar control de clientes'}).click();
   assert.equal(await page.evaluate(()=>OverviewPanel.state.clients.length),0);
   await page.evaluate(()=>{

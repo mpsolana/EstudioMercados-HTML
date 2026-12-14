@@ -148,3 +148,5 @@ body>nav.overview-brandbar+div{background:#edf3f8!important;border-bottom:1px so
 .overview-parameter-section+.overview-parameter-section{margin-top:22px;border-top:1px solid #d7e3ed}
 #overviewPanel [data-parameter-focus]{scroll-margin-top:135px}
 .overview-verification-actions .overview-link{margin-right:12px}
+
+.overview-fx-table{padding:12px 0;border-bottom:1px solid #d6e0e8}.overview-fx-table h3{margin:0 0 8px;font-size:14px;color:#193b56}.overview-fx-table table{max-width:620px;width:100%;border-collapse:collapse}.overview-fx-table th,.overview-fx-table td{padding:5px 8px;text-align:left;border-bottom:1px solid #e0e8ef}.overview-fx-table input{border:1px solid #b7c8d7;padding:4px 7px;width:100%;min-width:110px}.overview-fx-table [role=status]{min-height:1em}
