@@ -279,7 +279,7 @@ const {chromium}=require('playwright');
    const soon=new Date();soon.setDate(soon.getDate()+10);
    OverviewPanel.state.categories=new Map([['ES0000000001',{isin:'ES0000000001',type:'RV',generic:'RV global',eurExpo:1,usdExpo:0,otherExpo:0}],['ES0000000002',{isin:'ES0000000002',type:'RF',generic:'RF global'}]]);
    OverviewPanel.state.clients=[
-    {account:'GDC01',name:'Cliente Sintético Uno',organization:'GDC',profile:'PRUDENTE',kycExpiry:new Date(2000,0,1),suitabilityExpiry:soon,documents:[{role:'Titular',present:true,expiry:new Date(2000,0,1)}]},
+    {account:'GDC01',name:'Cliente Sintético Uno',organization:'GDC',profile:'PRUDENTE',commission:0.0075,kycExpiry:new Date(2000,0,1),suitabilityExpiry:soon,documents:[{role:'Titular',present:true,expiry:new Date(2000,0,1)}]},
     {account:'GICI01',name:'Cliente Exclusivo GICI',organization:'GICI',profile:'PRUDENTE',documents:[]}
    ];
    OverviewPanel.state.balances=[];
@@ -287,11 +287,11 @@ const {chromium}=require('playwright');
    OverviewPanel.render();
   });
   await page.locator('[data-tab="summary"]').click();
-  assert.equal(await page.locator('[data-overview-report-scope]').inputValue(),'GDC');
+  assert.equal(await page.locator('.overview-report-controls select').count(),0);
   const summaryDownload=page.waitForEvent('download',{timeout:90000});
   await page.locator('[data-overview-report]').click();
   const summaryPdf=await summaryDownload;
-  assert.match(summaryPdf.suggestedFilename(),/^Informe_panel_GDC_.*\.pdf$/);
+  assert.match(summaryPdf.suggestedFilename(),/^Informe_panel_\d{4}-\d{2}-\d{2}\.pdf$/);
   assert.equal(await summaryPdf.failure(),null);
   if(process.env.GP_OVERVIEW_PDF)await summaryPdf.saveAs(process.env.GP_OVERVIEW_PDF);
   await page.waitForFunction(()=>document.querySelector('#overview-report-status')?.textContent.includes('PDF descargado'));

@@ -166,6 +166,10 @@ const ReportDesign = (() => {
                 summary.replaceWith(table);
             });
             doc.querySelectorAll('img').forEach(el => {
+                if(el.classList.contains('overview-pdf-band')){
+                    el.setAttribute('data-pdfmake',JSON.stringify({fit:[55,12],margin:[0,0,0,1]}));
+                    return;
+                }
                 const pie=el.closest('.gdc-allocation-pie'),peer=el.closest('.gdc-peer-report'),history=el.closest('.gdc-history-report');
                 el.setAttribute('data-pdfmake',JSON.stringify({fit:pie?[450,160]:peer?[650,180]:history?[650,210]:[usableWidth,el.closest('.report-chart-page,.report-origin-chart')?(landscape?360:620):landscape?360:310],margin:peer?[0,2,0,3]:pie?[0,3,0,6]:[0,6,0,12]}));
             });

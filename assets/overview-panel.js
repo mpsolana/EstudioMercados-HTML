@@ -336,11 +336,15 @@ const OverviewPanel=(()=>{
         return {...OverviewCore.analyze({positions,clients:state.clients,categories:[...effectiveCategories().values()],cashByAccount:cash.amounts,modelsByOrg:modelsByOrg(),rfMetrics:GdcModel.state.rfMetrics,bandsByProfile:state.bands,valuationAligned}),cashUnresolved:cash.unresolved,balanceMatch:cash};
     }
     const badge=value=>`<span class="overview-badge overview-${['dentro','vigente'].includes(value)?'ok':['caducado','excede máximo','bajo mínimo'].includes(value)?'bad':'warn'}">${esc(value)}</span>`;
+    function commissionRate(row){
+        const raw=row.client?.commission;
+        return Number.isFinite(raw)&&raw>=0?(raw<=1?raw:raw/100):NaN;
+    }
     function economics(result){
         const integrated=result.accounts.reduce((sum,row)=>sum+row.base,0);
         let feeBase=0,management=0,missingFees=0;
         for(const row of result.accounts){
-            const raw=row.client?.commission,rate=Number.isFinite(raw)&&raw>=0?(raw<=1?raw:raw/100):NaN;
+            const rate=commissionRate(row);
             if(Number.isFinite(rate)){feeBase+=row.base;management+=row.base*rate;}
             else missingFees++;
         }
@@ -387,19 +391,35 @@ const OverviewPanel=(()=>{
         return `<div class="overview-metrics"><div><span>Carteras analizadas</span><strong>${result.accounts.length}</strong></div><div><span>Posición integrada</span><strong>${money(result.accounts.reduce((total,row)=>total+row.base,0))}</strong></div><div><span>Fuera de banda</span><strong>${result.accounts.filter(row=>['bajo mínimo','excede máximo'].includes(row.limit)).length}</strong></div><div><span>Por verificar</span><strong>${result.accounts.filter(row=>!['dentro','bajo mínimo','excede máximo'].includes(row.limit)).length}</strong></div></div><h3>Niveles por cliente</h3><p class="overview-context">Pesos sobre posición integrada conocida (posiciones + efectivo confirmado); si falta efectivo, son orientativos sobre invertido. Las divisas son exposición económica look-through, no divisa de cotización. YTM y duración se ponderan dentro de RF y exigen cobertura completa. TER ponderado sobre la posición integrada: los instrumentos directos no tienen TER; cualquier fondo sin TER deja el dato pendiente. Comisión implícita provisional = TER + comisión de gestión / 1,21 − 0,15 puntos porcentuales (depositaría); pendiente de confirmar la composición contractual de «Comisión Actual». No es una estimación de ingresos de la gestora.</p><div class="overview-scroll"><table><thead><tr><th><button type="button" data-level-sort="account" aria-label="Ordenar por Cuenta / cliente">Cuenta / cliente ${state.levelSort==='account'?(state.levelDescending?'▼':'▲'):''}</button></th><th><button type="button" data-level-sort="organization" aria-label="Ordenar por Entidad">Entidad ${state.levelSort==='organization'?(state.levelDescending?'▼':'▲'):''}</button></th><th><button type="button" data-level-sort="profile" aria-label="Ordenar por Perfil gestión">Perfil gestión ${state.levelSort==='profile'?(state.levelDescending?'▼':'▲'):''}</button></th><th><button type="button" data-level-sort="test" aria-label="Ordenar por Resultado test">Resultado test ${state.levelSort==='test'?(state.levelDescending?'▼':'▲'):''}</button></th><th><button type="button" data-level-sort="rv" aria-label="Ordenar por RV">RV ${state.levelSort==='rv'?(state.levelDescending?'▼':'▲'):''}</button></th><th><button type="button" data-level-sort="rf" aria-label="Ordenar por RF">RF ${state.levelSort==='rf'?(state.levelDescending?'▼':'▲'):''}</button></th><th><button type="button" data-level-sort="cash" aria-label="Ordenar por Cash">Cash ${state.levelSort==='cash'?(state.levelDescending?'▼':'▲'):''}</button></th><th><button type="button" data-level-sort="band" aria-label="Ordenar por Posición banda">Posición banda ${state.levelSort==='band'?(state.levelDescending?'▼':'▲'):''}</button></th><th>Rango RV / RF</th><th><button type="button" data-level-sort="eur" aria-label="Ordenar por EUR">EUR ${state.levelSort==='eur'?(state.levelDescending?'▼':'▲'):''}</button></th><th><button type="button" data-level-sort="usd" aria-label="Ordenar por USD">USD ${state.levelSort==='usd'?(state.levelDescending?'▼':'▲'):''}</button></th><th><button type="button" data-level-sort="other" aria-label="Ordenar por Otros">Otros ${state.levelSort==='other'?(state.levelDescending?'▼':'▲'):''}</button></th><th><button type="button" data-level-sort="duration" aria-label="Ordenar por Duración RF">Duración RF ${state.levelSort==='duration'?(state.levelDescending?'▼':'▲'):''}</button></th><th><button type="button" data-level-sort="ytm" aria-label="Ordenar por YTM RF">YTM RF ${state.levelSort==='ytm'?(state.levelDescending?'▼':'▲'):''}</button></th><th><button type="button" data-level-sort="ter" aria-label="Ordenar por TER">TER ${state.levelSort==='ter'?(state.levelDescending?'▼':'▲'):''}</button></th><th><button type="button" data-level-sort="management" aria-label="Ordenar por Comisión gestión">Comisión gestión ${state.levelSort==='management'?(state.levelDescending?'▼':'▲'):''}</button></th><th><button type="button" data-level-sort="implicit" aria-label="Ordenar por Comisión implícita*">Comisión implícita* ${state.levelSort==='implicit'?(state.levelDescending?'▼':'▲'):''}</button></th><th><button type="button" data-level-sort="limit" aria-label="Ordenar por Control RV">Control RV ${state.levelSort==='limit'?(state.levelDescending?'▼':'▲'):''}</button></th></tr></thead><tbody>${rows.map(({row,rf,exposure,known,ter,management,implicit})=>{const base=row.base,test=row.client?.qualitative?.find(([label])=>label==='Resultado test')?.[1];return `<tr><td><button class="overview-link" data-client="${esc(row.account)}">${esc(row.client?.code||row.account)}</button><br><small>${esc(row.client?.name||row.accountLabel||'Sin cruce')}</small></td><td>${esc(row.organization||'—')}</td><td>${esc(row.client?.profile||'—')}</td><td>${esc(test||'—')}</td>${cell(row.rvPct)}${cell(base>0?rf/base*100:NaN)}${cell(row.cashKnown&&base>0?row.cash/base*100:NaN)}<td>${bandVisual(row,true)}</td><td>${row.band?`${row.band[0]}–${row.band[1]}% RV / ${100-row.band[1]}–${100-row.band[0]}% RF*`:'—'}</td>${cell(base>0&&known>=base-.01?exposure.eur/base*100:NaN)}${cell(base>0&&known>=base-.01?exposure.usd/base*100:NaN)}${cell(base>0&&known>=base-.01?exposure.other/base*100:NaN)}<td class="num">${Number.isFinite(row.rf.duration)?row.rf.duration.toFixed(2):'—'}</td>${cell(row.rf.ytm)}${cell(ter)}${cell(management)}${cell(implicit)}<td>${badge(row.limit)}${row.limitReasons.length?`<br><small title="${esc(row.limitReasons.join('; '))}">${esc(row.limitReasons.join('; '))}</small>`:''}</td></tr>`;}).join('')||'<tr><td colspan="18">Carga posiciones para ver los niveles.</td></tr>'}</tbody></table></div><p class="overview-context">«Sin verificar» significa que falta un dato para acreditar el límite RV; el motivo concreto figura bajo el estado. * El rango RF es el complemento de la banda RV solo si la cartera se reparte exclusivamente entre RV y RF. Con efectivo u otros activos, no constituye un límite contractual de RF. Las cifras de divisa se ocultan si hay exposición sin clasificar.</p>`;
     }
     const reportCharts=['overviewAumChart','overviewTreemapChart','overviewAggregateAssetChart','overviewAggregateCurrencyChart','overviewNationalChart','overviewAssetTypeChart','overviewNationalHouseChart','overviewProductChart','overviewCategoryChart'];
-    function reportScope(result,scope){
-        const accounts=result.accounts.filter(row=>scope==='all'||row.organization===scope).sort((a,b)=>b.base-a.base);
-        const funds=new Map();
-        for(const row of accounts)for(const position of row.positions){
-            const item=funds.get(position.isin)||{...position,amount:0};
-            if(Number.isFinite(position.amount))item.amount+=position.amount;
-            funds.set(position.isin,item);
-        }
-        return {accounts,funds:[...funds.values()]};
+    function reportTable(headers,rows,renderLast=esc){
+        const weights={'Acción':2.1,'Cliente':1.45,'Cuenta':1.3,'Vencimiento':1.1,'Posición en banda':1.45};
+        return `<table><colgroup>${headers.map(label=>`<col style="width:${(weights[label]||1)*10}%">`).join('')}</colgroup><thead><tr>${headers.map(label=>`<th>${esc(label)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map((value,index)=>`<td>${index===row.length-1?renderLast(value):esc(value)}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${headers.length}">Sin incidencias en este bloque.</td></tr>`}</tbody></table>`;
     }
-    function reportTable(headers,rows){
-        const weights={'Acción':2.1,'Cliente':1.45,'Cuenta':1.3,'Vencimiento':1.1};
-        return `<table><colgroup>${headers.map(label=>`<col style="width:${(weights[label]||1)*10}%">`).join('')}</colgroup><thead><tr>${headers.map(label=>`<th>${esc(label)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(value=>`<td>${esc(value)}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${headers.length}">Sin incidencias en este bloque.</td></tr>`}</tbody></table>`;
+    function reportBand(row){
+        if(!row.band||!Number.isFinite(row.bandPosition))return '—';
+        const [low,high]=row.band,neutral=(low+high)/2,rv=Math.max(0,Math.min(100,row.rvPct));
+        const canvas=document.createElement('canvas');canvas.width=216;canvas.height=42;
+        const ctx=canvas.getContext('2d'),x=pct=>8+pct*2;
+        ctx.fillStyle='#edf1f4';ctx.fillRect(8,15,200,12);
+        ctx.fillStyle='#cbddea';ctx.fillRect(x(low),15,x(high)-x(low),12);
+        ctx.strokeStyle='#a1b5c5';ctx.strokeRect(8,15,200,12);
+        ctx.fillStyle='#4c5e6d';ctx.fillRect(x(neutral)-1,10,2,22);
+        ctx.fillStyle='#205d88';ctx.fillRect(x(rv)-3,5,6,32);
+        return `<img class="overview-pdf-band" src="${canvas.toDataURL()}" alt=""><br>${pct(row.bandPosition)}${row.limit==='sin verificar'?'*':''}`;
+    }
+    async function reportPieRows(pies){
+        const rows=[];
+        for(let i=0;i<pies.length;i+=2){
+            const charts=await Promise.all(pies.slice(i,i+2).map(async url=>{
+                const img=new Image();img.src=url;await img.decode();return img;
+            }));
+            const {width,height}=charts[0];
+            const canvas=document.createElement('canvas');canvas.width=width*2;canvas.height=height;
+            const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,height);
+            charts.forEach((chart,index)=>ctx.drawImage(chart,charts.length===1?width/2:index*width,0));
+            rows.push(`<figure><img src="${canvas.toDataURL()}" alt="Gráficas de distribución"></figure>`);
+        }
+        return rows;
     }
     function reportHouseReview(row,aligned){
         if(!(row.base>0))return {status:'Pendiente',action:'Revisar el valor de las posiciones y saldos'};
@@ -435,49 +455,51 @@ const OverviewPanel=(()=>{
     }
     async function summaryReport(button,root){
         if(PortfolioLoading.active)return;
-        const status=root.querySelector('#overview-report-status'),scope=root.querySelector('[data-overview-report-scope]').value;
-        const snapshot=reportScope(data(),scope);
-        if(!snapshot.accounts.length){status.textContent='No hay cuentas en este perímetro. Revisa el Control DNI o selecciona todas las cuentas.';return;}
-        const heading=scope==='all'?'Todas las cuentas':scope;
+        const status=root.querySelector('#overview-report-status'),snapshot=data();
+        snapshot.accounts.sort((a,b)=>b.base-a.base);
+        if(!snapshot.accounts.length){status.textContent='Carga las posiciones para generar el informe.';return;}
         const positionDate=date(state.positionsDate),balanceDate=date(state.balanceDate);
         const aligned=!state.balances.length||Boolean(state.positionsDate&&state.balanceDate&&inputDate(state.positionsDate)===inputDate(state.balanceDate));
         const includeCash=state.includeCash;
         button.disabled=true;status.textContent='';
         try{
             const success=await PortfolioLoading.run(async()=>{
-                await PortfolioLoading.phase(10,'Preparando el perímetro y las gráficas…');
+                await PortfolioLoading.phase(10,'Preparando las métricas y las gráficas…');
                 const charts=document.createElement('div');
                 charts.style.cssText='position:fixed;left:-12000px;top:0;width:900px;pointer-events:none';
                 reportCharts.forEach(id=>{const el=document.createElement('div');el.id='pdf-'+id;charts.append(el);});
                 document.body.append(charts);
-                const images=[];
+                const images=[],pies=[];
                 try{
                     if(window.Plotly){
                         await draw(snapshot,{exportCharts:true,includeCash});
                         for(const target of charts.children)if(target.data?.some(trace=>trace.values?.length||trace.x?.length)){
                             const title=target.layout?.title?.text||'';
-                            const url=await Plotly.toImage(target,{format:'png',width:900,height:target.layout?.height||360,scale:1.35});
-                            images.push(`<figure><img src="${url}" alt="${esc(title)}"></figure>`);
+                            const pie=target.data.some(trace=>trace.type==='pie');
+                            const url=await Plotly.toImage(target,{format:'png',width:pie?480:900,height:target.layout?.height||360,scale:1.5});
+                            if(pie)pies.push(url);
+                            else images.push(`<figure><img src="${url}" alt="${esc(title)}"></figure>`);
                         }
                     }
                 }finally{
                     for(const target of charts.children)if(target.data)Plotly.purge(target);
                     charts.remove();
                 }
+                images.splice(2,0,...await reportPieRows(pies));
                 const {accounts}=snapshot,econ=economics(snapshot),invested=accounts.reduce((sum,row)=>sum+row.invested,0),cash=accounts.reduce((sum,row)=>sum+(row.cashKnown?row.cash:0),0);
                 const total=econ.integrated,missing=accounts.filter(row=>!row.cashKnown).length,unmatched=accounts.filter(row=>!row.client).length;
                 const metrics=[['AUM integrado conocido',money(total)],['Invertido',money(invested)],['Efectivo conocido',money(cash)],['Fondos SLAM',pct(total>0?econ.houseAum/total*100:NaN)]];
-                const weights=accounts.map(row=>[row.client?.name||row.accountLabel||'Sin cruce',row.account,row.organization||'Pendiente',money(row.invested),row.cashKnown?money(row.cash):'Pendiente',money(row.base),pct(total>0?row.base/total*100:NaN),pct(row.base>0?row.house/row.base*100:NaN)]);
-                const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"></head><body><main class="report overview-management-report"><div class="cover"><p>Santalucía Gestión Patrimonial · uso interno</p><h1>Informe de gestión patrimonial</h1><p>${esc(heading)} · ${accounts.length} clientes o cuentas · posiciones ${positionDate} · saldos ${balanceDate}</p></div>
+                const weights=accounts.map(row=>[row.client?.name||row.accountLabel||'Sin cruce',row.account,row.organization||'Pendiente',money(row.invested),row.cashKnown?money(row.cash):'Pendiente',money(row.base),pct(total>0?row.base/total*100:NaN),pct(row.base>0?row.house/row.base*100:NaN),pct(commissionRate(row)*100),row]);
+                const html=`<!doctype html><html lang="es"><head><meta charset="utf-8"></head><body><main class="report overview-management-report"><div class="cover"><p>Santalucía Gestión Patrimonial · uso interno</p><h1>Informe de gestión patrimonial</h1><p>Cuentas incluidas ${accounts.length} · posiciones ${positionDate} · saldos ${balanceDate}</p></div>
                 <h2>1. Resumen ejecutivo</h2><div class="summary">${metrics.map(([label,value])=>`<div><span>${label}</span><strong>${value}</strong></div>`).join('')}</div>
                 <p>AUM integrado conocido = invertido + efectivo confirmado. ${missing} clientes o cuentas con efectivo pendiente. ${unmatched} sin cruce con Control DNI.${!aligned?' Las fechas de posiciones y saldos están pendientes de conciliación.':''}</p>
                 <p>Fondos SLAM identificados ${money(econ.houseAum)} · validación de fondos de la casa pendiente sobre ${money(econ.unreviewed)}.</p>
                 ${reportReview(snapshot,aligned)}
-                <h2>3. AUM y pesos por cliente</h2><p>El peso de cada cliente o cuenta se calcula sobre el AUM integrado conocido del perímetro seleccionado.</p>
-                ${reportTable(['Cliente','Cuenta','Entidad','Invertido','Efectivo','AUM conocido','Peso AUM','SLAM'],weights)}
+                <h2>3. AUM y pesos por cliente</h2><p>El peso se calcula sobre el AUM integrado conocido. En la banda de RV, 0% marca el mínimo y 100% el máximo. * Posición orientativa pendiente de verificación.</p>
+                ${reportTable(['Cliente','Cuenta','Entidad','Invertido','Efectivo','AUM conocido','Peso AUM','SLAM','Comisión de gestión','Posición en banda'],weights,reportBand)}
                 <h2>4. Distribución y concentración</h2><p>${includeCash?'Las gráficas de composición y divisa incluyen el efectivo confirmado.':'Las gráficas de composición y divisa se muestran sobre el invertido.'}</p>${images.join('')||'<p>Sin datos para representar gráficas.</p>'}
                 </main></body></html>`;
-                return ReportDesign.downloadPdf(html,`Informe_panel_${scope==='all'?'Todas':scope}_${inputDate(new Date())}.pdf`);
+                return ReportDesign.downloadPdf(html,`Informe_panel_${inputDate(new Date())}.pdf`);
             },{title:'Generando informe del Panel',done:value=>value?'Informe preparado':'Informe no generado'});
             status.textContent=success?'Informe PDF descargado.':'No se ha podido generar el PDF.';
         }catch(error){status.textContent=error.message;}finally{button.disabled=false;}
@@ -504,7 +526,7 @@ const OverviewPanel=(()=>{
         if(econ.unreviewed)notices.push(`${money(econ.unreviewed)} en activos pendientes de validar como fondos de la casa.`);
         const alerts=result.accounts.filter(row=>row.limit!=='dentro').sort((a,b)=>(b.limit==='excede máximo')-(a.limit==='excede máximo')||(b.bandPosition>100)-(a.bandPosition>100)||b.invested-a.invested);
         const house=result.funds.filter(fund=>houseInfo(fund).house!==false);
-        return `<div class="overview-report-controls"><label>Perímetro del informe <select data-overview-report-scope><option value="GDC">GDC</option><option value="GICI">GICI</option><option value="all">Todas las cuentas</option></select></label><button type="button" data-overview-report>Descargar informe PDF</button><span id="overview-report-status" role="status"></span></div><div class="overview-metrics">${metrics.map(([label,value])=>`<div><span>${label}</span><strong>${value}</strong></div>`).join('')}</div><p class="overview-context">Comisión de gestión ponderada por posición integrada cubierta: ${money(econ.feeBase)} de ${money(econ.integrated)}. *Gestión + TER bruto suma dos importes de coste y puede duplicar componentes; no equivale a ingresos propios. El ingreso atribuible al TER requiere margen o retrocesión contractual. Importes anuales indicativos y sin impuestos.</p><p class="overview-warning">${notices.length?notices.map(esc).join(' '):'Importes y coberturas conciliados con los datos cargados.'}</p><div class="overview-chart-grid"><div id="overviewAumChart"></div><div id="overviewTreemapChart"></div></div><div class="overview-chart-grid overview-chart-grid-small"><div id="overviewAggregateAssetChart"></div><div id="overviewAggregateCurrencyChart"></div></div><div class="overview-chart-grid overview-chart-grid-small"><div id="overviewNationalChart"></div><div id="overviewAssetTypeChart"></div><div id="overviewNationalHouseChart"></div><div id="overviewProductChart"></div></div><div id="overviewCategoryChart" class="overview-chart-wide"></div><h3>Fondos de la casa · revisión</h3><p class="overview-context">Identificación por nombre o validación manual; comprueba los casos pendientes. Los cambios se guardan al descargar Categorización.</p><div class="overview-scroll overview-review"><table><thead><tr><th>ISIN</th><th>Instrumento</th><th>Tipo de activo</th><th>AUM</th><th>Fondo casa</th></tr></thead><tbody>${house.map(fund=>{const item=houseInfo(fund);return `<tr><td>${esc(fund.isin)}</td><td>${esc(fund.name)}</td><td>${esc(fund.classification?.assetType||fund.assetType||'—')}</td><td class="num">${money(fund.amount)}</td><td><select data-house="${esc(fund.isin)}"><option value="" ${item.house===null?'selected':''}>Revisar</option><option value="yes" ${item.house===true?'selected':''}>Sí</option><option value="no" ${item.house===false?'selected':''}>No</option></select></td></tr>`;}).join('')||'<tr><td colspan="5">Sin fondos identificados.</td></tr>'}</tbody></table></div><h3>Atención prioritaria</h3>${limitTable(alerts.slice(0,15))}`;
+        return `<div class="overview-report-controls"><button type="button" data-overview-report>Descargar informe PDF</button><span id="overview-report-status" role="status"></span></div><div class="overview-metrics">${metrics.map(([label,value])=>`<div><span>${label}</span><strong>${value}</strong></div>`).join('')}</div><p class="overview-context">Comisión de gestión ponderada por posición integrada cubierta: ${money(econ.feeBase)} de ${money(econ.integrated)}. *Gestión + TER bruto suma dos importes de coste y puede duplicar componentes; no equivale a ingresos propios. El ingreso atribuible al TER requiere margen o retrocesión contractual. Importes anuales indicativos y sin impuestos.</p><p class="overview-warning">${notices.length?notices.map(esc).join(' '):'Importes y coberturas conciliados con los datos cargados.'}</p><div class="overview-chart-grid"><div id="overviewAumChart"></div><div id="overviewTreemapChart"></div></div><div class="overview-chart-grid overview-chart-grid-small"><div id="overviewAggregateAssetChart"></div><div id="overviewAggregateCurrencyChart"></div></div><div class="overview-chart-grid overview-chart-grid-small"><div id="overviewNationalChart"></div><div id="overviewAssetTypeChart"></div><div id="overviewNationalHouseChart"></div><div id="overviewProductChart"></div></div><div id="overviewCategoryChart" class="overview-chart-wide"></div><h3>Fondos de la casa · revisión</h3><p class="overview-context">Identificación por nombre o validación manual; comprueba los casos pendientes. Los cambios se guardan al descargar Categorización.</p><div class="overview-scroll overview-review"><table><thead><tr><th>ISIN</th><th>Instrumento</th><th>Tipo de activo</th><th>AUM</th><th>Fondo casa</th></tr></thead><tbody>${house.map(fund=>{const item=houseInfo(fund);return `<tr><td>${esc(fund.isin)}</td><td>${esc(fund.name)}</td><td>${esc(fund.classification?.assetType||fund.assetType||'—')}</td><td class="num">${money(fund.amount)}</td><td><select data-house="${esc(fund.isin)}"><option value="" ${item.house===null?'selected':''}>Revisar</option><option value="yes" ${item.house===true?'selected':''}>Sí</option><option value="no" ${item.house===false?'selected':''}>No</option></select></td></tr>`;}).join('')||'<tr><td colspan="5">Sin fondos identificados.</td></tr>'}</tbody></table></div><h3>Atención prioritaria</h3>${limitTable(alerts.slice(0,15))}`;
     }
     let parameterFocus=null;
     const unclassifiedPosition=position=>!position.classification?.generic||!['RV','RF','Otros'].includes(position.classification.type);
