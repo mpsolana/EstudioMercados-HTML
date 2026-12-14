@@ -221,7 +221,7 @@ const ReportDesign = (() => {
             }
             format(content);
             const definition = {pageSize:'A4',pageOrientation:landscape?'landscape':'portrait',pageMargins:landscape?[30,32,30,36]:[42,40,42,45],defaultStyle:{font:'Roboto',fontSize:9,color:'#263342',lineHeight:1.2},content,footer:(page,pages)=>({text:`${page} / ${pages}`,alignment:'right',margin:[42,12,42,0],fontSize:8,color:'#687787'})};
-            definition.footer=(page,pages)=>({columns:[{text:'Calidad: escala interna de 1 a 5 estrellas derivada del score. Véase metodología y fuentes.',width:'*'},{text:`${page} / ${pages}`,width:'auto',alignment:'right'}],margin:[42,8,42,0],fontSize:7,color:'#687787'});
+            definition.footer=(page,pages)=>({columns:[{text:doc.querySelector('.overview-management-report')?'Uso interno · Panel de control patrimonial':'Calidad: escala interna de 1 a 5 estrellas derivada del score. Véase metodología y fuentes.',width:'*'},{text:`${page} / ${pages}`,width:'auto',alignment:'right'}],margin:[42,8,42,0],fontSize:7,color:'#687787'});
             await PortfolioLoading.phase(75,'Generando el archivo PDF para descargar…');
             await new Promise((resolve,reject) => {
                 const timer=setTimeout(()=>reject(new Error('Tiempo agotado al generar el PDF.')),120000);

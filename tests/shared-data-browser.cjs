@@ -273,6 +273,28 @@ const {chromium}=require('playwright');
   assert.match(await page.locator('[data-rv-result]').innerText(),/RF insuficiente/);
   await page.locator('[data-rv-target]').fill('30');
   assert.match(await page.locator('[data-rv-result]').innerText(),/De RV a RF · 100,00/);
+  await page.evaluate(()=>{
+   const position=(ISIN,account,instrument,amount)=>({ISIN,ACCOUNT:account,INSTRUMENT:instrument,'DIV INSTITUTION COUNTER VALUE':amount,'TYPE OF ASSET':'DOMESTIC FUNDS','PRODUCT TYPE':'INVESTMENT FUNDS'});
+   OverviewPanel.capturePositions([position('ES0000000001','GDC01','Fondo Santalucía prueba',8000),position('ES0000000002','GICI01','Fondo GICI prueba',5000)],'Posiciones informe.xlsx');
+   const soon=new Date();soon.setDate(soon.getDate()+10);
+   OverviewPanel.state.categories=new Map([['ES0000000001',{isin:'ES0000000001',type:'RV',generic:'RV global',eurExpo:1,usdExpo:0,otherExpo:0}],['ES0000000002',{isin:'ES0000000002',type:'RF',generic:'RF global'}]]);
+   OverviewPanel.state.clients=[
+    {account:'GDC01',name:'Cliente Sintético Uno',organization:'GDC',profile:'PRUDENTE',kycExpiry:new Date(2000,0,1),suitabilityExpiry:soon,documents:[{role:'Titular',present:true,expiry:new Date(2000,0,1)}]},
+    {account:'GICI01',name:'Cliente Exclusivo GICI',organization:'GICI',profile:'PRUDENTE',documents:[]}
+   ];
+   OverviewPanel.state.balances=[];
+   OverviewPanel.state.cashOverrides.set('GDC01',0);
+   OverviewPanel.render();
+  });
+  await page.locator('[data-tab="summary"]').click();
+  assert.equal(await page.locator('[data-overview-report-scope]').inputValue(),'GDC');
+  const summaryDownload=page.waitForEvent('download',{timeout:90000});
+  await page.locator('[data-overview-report]').click();
+  const summaryPdf=await summaryDownload;
+  assert.match(summaryPdf.suggestedFilename(),/^Informe_panel_GDC_.*\.pdf$/);
+  assert.equal(await summaryPdf.failure(),null);
+  if(process.env.GP_OVERVIEW_PDF)await summaryPdf.saveAs(process.env.GP_OVERVIEW_PDF);
+  await page.waitForFunction(()=>document.querySelector('#overview-report-status')?.textContent.includes('PDF descargado'));
   assert.deepEqual(outbound,[]);
   const blockedRequest=page.waitForEvent('requestfailed',{predicate:request=>request.url()==='https://example.com/csp-probe.png'});
   const violation=await page.evaluate(()=>new Promise(resolve=>{
