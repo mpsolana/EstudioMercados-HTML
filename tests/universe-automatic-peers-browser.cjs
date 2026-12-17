@@ -7,10 +7,11 @@ const {chromium}=require('playwright');
   const page=await browser.newPage({viewport:{width:1600,height:1100}}),errors=[];
   page.on('pageerror',error=>errors.push(error.message));
   await page.goto(pathToFileURL(path.resolve(__dirname,'../local-release/local.html')).href,{waitUntil:'load'});
-  const [origin,manual,proposed,approved,held,both,other]=await page.evaluate(()=>{
-   const names=['Origen','Manual','Propuesto','Aprobado','En cartera','Ambos grupos','Otra categoría'];
-   const records=names.map((name,i)=>({isin:'ES'+String(i+1).padStart(10,'0'),name,category:i===6?'Bonos globales':'Bonos EUR',currency:'EUR',manager:'Gestora A',score:i%5,ter:.3+i/100,aum:50+i,ret1:2+i,ret3:3+i,ret5:4+i,risk1:1+i/10,risk3:2+i/10,risk5:3+i/10}));
+  const [origin,manual,proposed,approved,held,both,other,house,fundByManager,overridden]=await page.evaluate(()=>{
+   const names=['Origen','Manual','Propuesto','Aprobado','En cartera','Ambos grupos','Santalucía Global','Santalucía EUR','Marca genérica','Santalucia excluido'];
+   const records=names.map((name,i)=>({isin:'ES'+String(i+1).padStart(10,'0'),name,category:i===6?'Bonos globales':'Bonos EUR',currency:'EUR',manager:i===8?'Santa Lucía AM':'Gestora A',score:i%5,ter:.3+i/100,aum:50+i,ret1:2+i,ret3:3+i,ret5:4+i,risk1:1+i/10,risk3:2+i/10,risk5:3+i/10}));
    fundUniverseState={records,isinIndex:new Map(records.map(record=>[record.isin,record])),quartiles:buildFundQuartiles(records)};
+   OverviewPanel.state.houseFunds.set(records[9].isin,{house:false});
    approvedFundsState.records=[records[2],records[3],records[5],records[6]];
    OverviewPanel.capturePositions([records[4],records[5],records[6]].map(record=>({ISIN:record.isin,INSTRUMENT:record.name,ACCOUNT:'DEMO','DIV INSTITUTION COUNTER VALUE':1000})),'Posiciones sintéticas.xlsx');
    switchSection('cartera');PortfolioWorkspace.scope='initial';PortfolioWorkspace.step='metrics';portfolioWorkflowRefresh();
@@ -38,7 +39,6 @@ const {chromium}=require('playwright');
    await page.waitForFunction(chart=>document.getElementById(chart).data?.some(trace=>trace.legendgroup==='both'),id);
    assert.deepEqual(await page.locator('#'+id).evaluate(node=>node.data.filter(t=>t.legendgroup).map(t=>t.marker.color)),['#0f766e','#7c3aed','#92400e']);
   }
-  if(process.env.GP_UNIVERSE_SCREENSHOT)await page.locator('#fundUniverseCompareChart').screenshot({path:process.env.GP_UNIVERSE_SCREENSHOT});
   const benchmark=page.locator('#fundUniverseCompareBenchmarkSelect');
   const proposedBox=page.getByRole('checkbox',{name:'Mostrar fondo propuesto'});
   const chartIds=['fundUniverseCompareChart','universeMetricBarChart','universeMetricRangeChart'];
@@ -63,9 +63,44 @@ const {chromium}=require('playwright');
   await heldBox.uncheck();
   assert.deepEqual(await columns(),[origin,manual,proposed]);
   await page.waitForFunction(()=>document.querySelector('#universeMetricBarChart').data?.length===3);
+  const houseBox=page.getByRole('checkbox',{name:'Añadir fondos Santalucía'});
+  assert.equal(await houseBox.isChecked(),false);
+  await houseBox.check();
+  assert.deepEqual(new Set(await columns()),new Set([origin,manual,proposed,house,fundByManager]));
+  assert.ok(!(await columns()).includes(overridden));
+  await page.waitForFunction(()=>document.querySelector('#fundUniverseCompareChart').data?.some(trace=>trace.name==='Fondos Santalucía'&&trace.marker.color==='#a63859'));
+  await page.waitForFunction(ids=>ids.every(id=>document.getElementById(id).data?.filter(trace=>trace.legendgroup==='house').length===2),chartIds.slice(1));
+  if(process.env.GP_UNIVERSE_SCREENSHOT)await page.locator('#fundUniverseCompareChart').screenshot({path:process.env.GP_UNIVERSE_SCREENSHOT});
+  await houseBox.uncheck();
+  assert.deepEqual(await columns(),[origin,manual,proposed]);
   await approvedBox.check();await heldBox.check();
   await originInput.fill(other);await page.locator('#fundUniverseCompareOriginPanel button').filter({hasText:other}).click();
   assert.deepEqual(await columns(),[other,manual]);
+  for(const [stem,query,option] of [['Category','globales','Bonos globales'],['Manager','Gestora','Gestora A']]){
+   const input=page.locator('#fundUniverseCompare'+stem+'Filter');
+   const panel=page.locator('#fundUniverseCompare'+stem+'Panel');
+   await input.click();
+   await input.fill(query);
+   await panel.getByRole('checkbox',{name:option}).check();
+   assert.equal(await input.getAttribute('aria-expanded'),'false');
+   assert.equal(await input.inputValue(),'1 seleccionada');
+   await input.click();
+   assert.equal(await panel.getByRole('checkbox',{name:option}).isChecked(),true);
+   await input.click();
+   assert.equal(await panel.isVisible(),false);
+   await input.press('ArrowDown');
+   assert.equal(await panel.isVisible(),true);
+   await input.press('Escape');
+   assert.equal(await panel.isVisible(),false);
+   await input.click();
+   const otherFilter=page.locator('#fundUniverseCompare'+(stem==='Category'?'Manager':'Category')+'Filter');
+   await otherFilter.click();
+   await panel.waitFor({state:'hidden',timeout:3000});
+   await otherFilter.press('Escape');
+   await input.click();
+   await page.locator('#fundUniverseCompareStatus').click();
+   await panel.waitFor({state:'hidden',timeout:3000});
+  }
   assert.deepEqual(errors,[]);
   console.log('Comparativa universo: categoría del origen, colores, duplicados, selección manual y retirada de referencias verificados.');
  }finally{await browser.close();}

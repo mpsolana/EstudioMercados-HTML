@@ -1360,8 +1360,8 @@
                             <button onclick="safeAsyncUiAction('Actualizando comparacion...', async () => renderFundUniverseMetricComparison(), 'fundUniverseCompareStatus')" class="px-3 py-2 bg-indigo-700 text-white rounded text-xs font-bold hover:bg-indigo-800"><i class="fa-solid fa-rotate mr-1"></i>Actualizar comparacion</button>
                         </div>
                         <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 mb-3">
-                            <div class="relative"><label class="text-xs uppercase font-bold text-slate-500">Filtro categoria</label><input id="fundUniverseCompareCategoryFilter" onfocus="renderFundUniverseCompareFilterPanel('category')" oninput="scheduleFundUniverseCompareFilterPanel('category')" class="mt-1 w-full p-2 border border-slate-300 rounded text-sm bg-white" placeholder="Todas las categorias"><div id="fundUniverseCompareCategoryPanel" class="hidden absolute z-40 mt-1 w-full max-h-72 overflow-auto rounded border border-slate-200 bg-white shadow-xl text-xs"></div></div>
-                            <div class="relative"><label class="text-xs uppercase font-bold text-slate-500">Filtro gestora / entidad</label><input id="fundUniverseCompareManagerFilter" onfocus="renderFundUniverseCompareFilterPanel('manager')" oninput="scheduleFundUniverseCompareFilterPanel('manager')" class="mt-1 w-full p-2 border border-slate-300 rounded text-sm bg-white" placeholder="Todas las gestoras"><div id="fundUniverseCompareManagerPanel" class="hidden absolute z-40 mt-1 w-full max-h-72 overflow-auto rounded border border-slate-200 bg-white shadow-xl text-xs"></div></div>
+                            <div class="relative" data-universe-filter="category"><label for="fundUniverseCompareCategoryFilter" class="text-xs uppercase font-bold text-slate-500">Filtro categoría</label><input id="fundUniverseCompareCategoryFilter" aria-controls="fundUniverseCompareCategoryPanel" aria-expanded="false" onclick="toggleFundUniverseCompareFilterPanel('category')" oninput="scheduleFundUniverseCompareFilterPanel('category')" class="mt-1 w-full p-2 border border-slate-300 rounded text-sm bg-white" placeholder="Todas las categorias"><div id="fundUniverseCompareCategoryPanel" class="hidden absolute z-40 mt-1 w-full max-h-72 overflow-auto rounded border border-slate-200 bg-white shadow-xl text-xs"></div></div>
+                            <div class="relative" data-universe-filter="manager"><label for="fundUniverseCompareManagerFilter" class="text-xs uppercase font-bold text-slate-500">Filtro gestora / entidad</label><input id="fundUniverseCompareManagerFilter" aria-controls="fundUniverseCompareManagerPanel" aria-expanded="false" onclick="toggleFundUniverseCompareFilterPanel('manager')" oninput="scheduleFundUniverseCompareFilterPanel('manager')" class="mt-1 w-full p-2 border border-slate-300 rounded text-sm bg-white" placeholder="Todas las gestoras"><div id="fundUniverseCompareManagerPanel" class="hidden absolute z-40 mt-1 w-full max-h-72 overflow-auto rounded border border-slate-200 bg-white shadow-xl text-xs"></div></div>
                         </div>
                         <div id="fundUniverseCompareFilterNotice" class="hidden mb-3 rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-700"></div>
                         <div class="grid grid-cols-1 lg:grid-cols-4 gap-3 mb-3">
@@ -1374,6 +1374,7 @@
                             <legend class="text-xs font-bold text-slate-500 mb-1">Comparables de la categoría del fondo origen</legend>
                             <label class="inline-flex items-center gap-2"><input type="checkbox" id="fundUniverseCompareApproved" onchange="renderFundUniverseMetricComparison()"> <span style="color:#0f766e">●</span> Añadir fondos aprobados</label>
                             <label class="inline-flex items-center gap-2"><input type="checkbox" id="fundUniverseCompareHeld" onchange="renderFundUniverseMetricComparison()"> <span style="color:#92400e">●</span> Añadir fondos en cartera</label>
+                            <label class="inline-flex items-center gap-2"><input type="checkbox" id="fundUniverseCompareHouse" onchange="renderFundUniverseMetricComparison()"> <span aria-hidden="true" style="color:#a63859">●</span> Añadir fondos Santalucía</label>
                             <label class="inline-flex items-center gap-2"><input type="checkbox" id="fundUniverseCompareShowProposed" checked onchange="renderFundUniverseMetricComparison()"> Mostrar fondo propuesto</label>
                             <span id="fundUniverseCompareGroupStatus" class="text-xs text-slate-600" role="status"></span>
                         </fieldset>
@@ -3037,29 +3038,65 @@
                 const selected = new Set(compareFilterValues(type === 'category' ? fundUniverseCompareState.categoryFilters : fundUniverseCompareState.managerFilters));
                 const allLabel = type === 'category' ? 'Limpiar categorias' : 'Limpiar gestoras';
                 panel.classList.remove('hidden');
+                input.setAttribute('aria-expanded','true');
                 panel.innerHTML = `<button type="button" onclick='clearFundUniverseCompareFilter(${JSON.stringify(type)})' class="block w-full px-3 py-2 text-left font-bold text-blue-700 hover:bg-blue-50">${allLabel}</button>` +
                     (filtered.length ? filtered.map(v => `<label class="flex w-full items-start gap-2 px-3 py-2 text-left hover:bg-slate-50 cursor-pointer"><input type="checkbox" class="mt-0.5" ${selected.has(v) ? 'checked' : ''} onchange='toggleFundUniverseCompareFilter(${JSON.stringify(type)}, ${JSON.stringify(v)}, this.checked)'><span>${escapeHtml(v)}</span></label>`).join('') : '<div class="px-3 py-2 text-slate-400">Sin opciones compatibles.</div>');
             }
 
-            function selectFundUniverseCompareFilter(type, value) {
-                const panel = document.getElementById(type === 'category' ? 'fundUniverseCompareCategoryPanel' : 'fundUniverseCompareManagerPanel');
-                setCompareFilterValues(type, value ? [value] : []);
-                if (panel) panel.classList.add('hidden');
-                onFundUniverseCompareFilterChange(type);
+            function closeFundUniverseCompareFilter(type) {
+                clearTimeout(fundUiDebounceTimers['filter-'+type]);
+                const wrapper = document.querySelector('[data-universe-filter="'+type+'"]');
+                if (!wrapper) return;
+                const input = wrapper.querySelector('input');
+                const panel = document.getElementById(input.getAttribute('aria-controls'));
+                panel.classList.add('hidden');
+                input.setAttribute('aria-expanded','false');
+                setCompareFilterValues(type,fundUniverseCompareFilters()[type]);
+            }
+
+            function toggleFundUniverseCompareFilterPanel(type) {
+                const input = document.querySelector('[data-universe-filter="'+type+'"] input');
+                if (input.getAttribute('aria-expanded') === 'true') closeFundUniverseCompareFilter(type);
+                else {
+                    closeFundUniverseCompareFilter(type==='category'?'manager':'category');
+                    renderFundUniverseCompareFilterPanel(type);
+                }
+            }
+
+            function closeOtherFundUniverseFilters(event) {
+                const activeFilter = event.target.closest('[data-universe-filter]')?.dataset.universeFilter;
+                for (const type of ['category','manager']) {
+                    if (type !== activeFilter) closeFundUniverseCompareFilter(type);
+                }
+            }
+            function onFundUniverseFilterKeydown(event) {
+                const wrapper = event.target.closest('[data-universe-filter]');
+                if (!wrapper) return;
+                const type = wrapper.dataset.universeFilter;
+                const input = wrapper.querySelector('input');
+                if (event.key === 'Escape') {
+                    closeFundUniverseCompareFilter(type);
+                    input.focus();
+                    event.preventDefault();
+                } else if (event.key === 'ArrowDown' && event.target === input && input.getAttribute('aria-expanded') === 'false') {
+                    renderFundUniverseCompareFilterPanel(type);
+                    event.preventDefault();
+                }
             }
 
             function toggleFundUniverseCompareFilter(type, value, checked) {
                 const current = compareFilterValues(type === 'category' ? fundUniverseCompareState.categoryFilters : fundUniverseCompareState.managerFilters);
                 const next = checked ? [...current, value] : current.filter(v => v !== value);
                 setCompareFilterValues(type, next);
+                closeFundUniverseCompareFilter(type);
+                document.querySelector('[data-universe-filter="'+type+'"] input').focus();
                 onFundUniverseCompareFilterChange(type);
-                renderFundUniverseCompareFilterPanel(type);
             }
 
             function clearFundUniverseCompareFilter(type) {
-                const panel = document.getElementById(type === 'category' ? 'fundUniverseCompareCategoryPanel' : 'fundUniverseCompareManagerPanel');
                 setCompareFilterValues(type, []);
-                if (panel) panel.classList.add('hidden');
+                closeFundUniverseCompareFilter(type);
+                document.querySelector('[data-universe-filter="'+type+'"] input').focus();
                 onFundUniverseCompareFilterChange(type);
             }
 
@@ -3198,6 +3235,9 @@
             }
 
             function populateFundUniverseCompareControls() {
+                document.addEventListener('pointerdown', closeOtherFundUniverseFilters);
+                document.addEventListener('focusin', closeOtherFundUniverseFilters);
+                document.addEventListener('keydown', onFundUniverseFilterKeydown);
                 const list = document.getElementById('fundUniverseCompareFundList');
                 if (list && fundUniverseState?.records?.length) list.innerHTML = fundUniverseState.records.slice(0, 5000).map(r => '<option value="' + escapeHtml(fundUniverseRecordOption(r)) + '"></option>').join('');
                 populateFundUniverseCompareFilters();
@@ -3269,7 +3309,8 @@
             const fundUniverseGroupStyles = {
                 approved:{label:'Aprobados',color:'#0f766e',symbol:'triangle-up'},
                 held:{label:'En cartera',color:'#92400e',symbol:'square'},
-                both:{label:'Aprobados y en cartera',color:'#7c3aed',symbol:'diamond'}
+                both:{label:'Aprobados y en cartera',color:'#7c3aed',symbol:'diamond'},
+                house:{label:'Fondos Santalucía',color:'#a63859',symbol:'hexagon'}
             };
 
             function fundUniverseComparableSelection(origin, proposed) {
@@ -3277,6 +3318,7 @@
                 const category=normalizeHeaderLabel(origin?.category||'');
                 const includeApproved=document.getElementById('fundUniverseCompareApproved')?.checked;
                 const includeHeld=document.getElementById('fundUniverseCompareHeld')?.checked;
+                const includeHouse=document.getElementById('fundUniverseCompareHouse')?.checked;
                 const positions=typeof OverviewPanel!=='undefined'&&OverviewPanel.state.positionsFile
                     ? OverviewPanel.state.positions : aggregatePositionsState.aggregated;
                 const selected=new Map(),notes=[];
@@ -3292,20 +3334,25 @@
                 for(const isin of fundUniverseCompareState.comparisons)add(isin);
                 for(const [enabled,source,group,instruction] of [
                     [includeApproved,approvedFundsState.records,'approved','Carga Fondos de terceros'],
-                    [includeHeld,positions,'held','Carga el Excel de Posiciones']
+                    [includeHeld,positions,'held','Carga el Excel de Posiciones'],
+                    [includeHouse,includeHouse&&category?(fundUniverseState?.records||[]).filter(record=>{
+                        if(normalizeHeaderLabel(record.category||'')!==category)return false;
+                        const saved=typeof OverviewPanel!=='undefined'?OverviewPanel.state.houseFunds.get(record.isin)?.house:undefined;
+                        return saved??(isSantaluciaText(record.name)||isSantaluciaText(fundUniverseCompareManager(record)));
+                    }):[],'house','']
                 ]){
                     if(!enabled)continue;
                     if(!category){notes.push('Selecciona un fondo origen con categoría');break;}
-                    if(!source?.length){notes.push(instruction);continue;}
+                    if(!source?.length&&instruction){notes.push(instruction);continue;}
                     const isins=new Set(source.map(record=>normalizeIsin(record.isin)).filter(Boolean));
                     const count=[...isins].filter(isin=>add(isin,group)).length;
                     notes.push(`${fundUniverseGroupStyles[group].label}: ${count}`);
                 }
                 const entries=[...selected.values()].map((item,i)=>{
-                    const group=item.approved&&item.held?'both':item.approved?'approved':item.held?'held':'';
+                    const group=item.house?'house':item.approved&&item.held?'both':item.approved?'approved':item.held?'held':'';
                     return {...item,group,label:fundUniverseGroupStyles[group]?.label||`Comparación ${i+1}`};
                 });
-                const overlap=entries.filter(item=>item.group==='both').length;
+                const overlap=entries.filter(item=>item.approved&&item.held).length;
                 if(overlap)notes.push(`${overlap} en ambos grupos`);
                 return {entries,notes};
             }
