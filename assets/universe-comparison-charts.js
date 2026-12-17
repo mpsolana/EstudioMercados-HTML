@@ -18,7 +18,7 @@ const UniverseComparisonCharts=(()=>{
   for(const id of ['universeMetricBarChart','universeMetricRangeChart']){const el=document.getElementById(id);if(window.Plotly)Plotly.purge(el);el.replaceChildren();}
   host.querySelector('#universeExtraMethod').textContent='';
  }
- function render(origin,comparisons,proposed){
+ function render(origin,comparisons,proposed,excludedHouse=new Set()){
   if(!host)return;
   if(!window.Plotly){empty('No se ha podido cargar la biblioteca de gráficos. Recarga la aplicación.');return;}
   if(!fundUniverseState?.records?.length){empty('Carga el universo para visualizar las dos gráficas.');return;}
@@ -32,7 +32,7 @@ const UniverseComparisonCharts=(()=>{
   const context=origin.isin+'|'+options.join('|');if(categoryContext!==context||!options.includes(category)){category=options.includes(origin.category)?origin.category:options[0]||'';categoryContext=context;}
   const categorySelect=host.querySelector('#universeExtraCategory');categorySelect.innerHTML=options.length?options.map(name=>`<option ${name===category?'selected':''}>${esc(name)}</option>`).join(''):'<option value="">Sin categoría</option>';
   const currency=String(origin.currency||'').trim().toUpperCase();
-  const peers=category?(fundUniverseState.records||[]).filter(record=>fundRecordMatchesCompareFilters(record,{category,manager:filters.manager})&&(!currency||String(record.currency||'').trim().toUpperCase()===currency)):[];
+  const peers=category?(fundUniverseState.records||[]).filter(record=>!excludedHouse.has(record.isin)&&fundRecordMatchesCompareFilters(record,{category,manager:filters.manager})&&(!currency||String(record.currency||'').trim().toUpperCase()===currency)):[];
   const family=core.families[host.querySelector('#universeExtraMetric').value]||core.families.ret;
   const keys=family.keys,labels=keys.map(key=>/\d+$/.test(key)?key.match(/\d+$/)[0]+(key.endsWith('1')?' año':' años'):'Último dato');
   const ranges=core.ranges(peers,keys,[...selected.map(item=>item.record.isin),...(proposed?[proposed.isin]:[])]);

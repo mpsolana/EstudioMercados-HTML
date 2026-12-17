@@ -1374,10 +1374,11 @@
                             <legend class="text-xs font-bold text-slate-500 mb-1">Comparables de la categoría del fondo origen</legend>
                             <label class="inline-flex items-center gap-2"><input type="checkbox" id="fundUniverseCompareApproved" onchange="renderFundUniverseMetricComparison()"> <span style="color:#0f766e">●</span> Añadir fondos aprobados</label>
                             <label class="inline-flex items-center gap-2"><input type="checkbox" id="fundUniverseCompareHeld" onchange="renderFundUniverseMetricComparison()"> <span style="color:#92400e">●</span> Añadir fondos en cartera</label>
-                            <label class="inline-flex items-center gap-2"><input type="checkbox" id="fundUniverseCompareHouse" onchange="renderFundUniverseMetricComparison()"> <span aria-hidden="true" style="color:#a63859">●</span> Añadir fondos Santalucía</label>
+                            <label class="inline-flex items-center gap-2"><input type="checkbox" id="fundUniverseCompareHouse" onchange="renderFundUniverseMetricComparison()"> <span aria-hidden="true" style="color:#59a8dd">●</span> Añadir fondos Santalucía</label>
                             <label class="inline-flex items-center gap-2"><input type="checkbox" id="fundUniverseCompareShowProposed" checked onchange="renderFundUniverseMetricComparison()"> Mostrar fondo propuesto</label>
                             <span id="fundUniverseCompareGroupStatus" class="text-xs text-slate-600" role="status"></span>
                         </fieldset>
+                        <fieldset id="fundUniverseCompareHouseOptions" class="hidden mb-3 rounded border border-slate-200 px-3 py-2 text-sm text-slate-700"></fieldset>
                         <datalist id="fundUniverseCompareFundList"></datalist><div id="fundUniverseCompareChips" class="flex flex-wrap gap-2 mb-4"></div>
                         <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
                             <div><label class="text-xs uppercase font-bold text-slate-500">Eje X</label><select id="fundUniverseCompareXAxis" onchange="renderFundUniverseMetricComparison()" class="mt-1 w-full p-2 border border-slate-300 rounded text-sm bg-white"></select></div>
@@ -1661,7 +1662,7 @@
             let fundManualTargetIndex = -1;
             let fundScoringSourceState = { signature: '', autoSynced: false, manual: false };
             let fundScreenerState = { sortKey: 'score', sortDir: 'desc', initialized: false, limit: 300 };
-            let fundUniverseCompareState = { comparisons: [], proposedIsin: '', compareAgainst: 'proposed', categoryFilters: [], managerFilters: [] };
+            let fundUniverseCompareState = { comparisons: [], proposedIsin: '', compareAgainst: 'proposed', categoryFilters: [], managerFilters: [], excludedHouseIsins: new Set() };
             let assetClassScreenerState = { records: [], fileName: '', sortKey: 'funds', sortDir: 'desc', initialized: false, limit: 300 };
             let fundProposalState = { rows: [], reportHtml: '' };
             let aggregatePositionsState = { rows: [], aggregated: [], fileName: '', hasAmounts: false };
@@ -3310,7 +3311,7 @@
                 approved:{label:'Aprobados',color:'#0f766e',symbol:'triangle-up'},
                 held:{label:'En cartera',color:'#92400e',symbol:'square'},
                 both:{label:'Aprobados y en cartera',color:'#7c3aed',symbol:'diamond'},
-                house:{label:'Fondos Santalucía',color:'#a63859',symbol:'hexagon'}
+                house:{label:'Fondos Santalucía',color:'#59a8dd',textColor:'#245b87',symbol:'hexagon'}
             };
 
             function fundUniverseComparableSelection(origin, proposed) {
@@ -3319,12 +3320,18 @@
                 const includeApproved=document.getElementById('fundUniverseCompareApproved')?.checked;
                 const includeHeld=document.getElementById('fundUniverseCompareHeld')?.checked;
                 const includeHouse=document.getElementById('fundUniverseCompareHouse')?.checked;
+                const houseCandidates=includeHouse&&category?(fundUniverseState?.records||[]).filter(record=>{
+                    if(record.isin===origin.isin||record.isin===proposed?.isin||normalizeHeaderLabel(record.category||'')!==category)return false;
+                    const saved=typeof OverviewPanel!=='undefined'?OverviewPanel.state.houseFunds.get(record.isin)?.house:undefined;
+                    return saved??(isSantaluciaText(record.name)||isSantaluciaText(fundUniverseCompareManager(record)));
+                }):[];
+                const excludedHouse=new Set(houseCandidates.filter(record=>fundUniverseCompareState.excludedHouseIsins.has(record.isin)).map(record=>record.isin));
                 const positions=typeof OverviewPanel!=='undefined'&&OverviewPanel.state.positionsFile
                     ? OverviewPanel.state.positions : aggregatePositionsState.aggregated;
                 const selected=new Map(),notes=[];
                 const add=(isin,group)=>{
                     const record=index?.get(normalizeIsin(isin));
-                    if(!record||record.isin===origin?.isin||record.isin===proposed?.isin)return false;
+                    if(!record||record.isin===origin?.isin||record.isin===proposed?.isin||excludedHouse.has(record.isin))return false;
                     if(group&&normalizeHeaderLabel(record.category||'')!==category)return false;
                     const entry=selected.get(record.isin)||{record};
                     if(group)entry[group]=true;
@@ -3335,18 +3342,15 @@
                 for(const [enabled,source,group,instruction] of [
                     [includeApproved,approvedFundsState.records,'approved','Carga Fondos de terceros'],
                     [includeHeld,positions,'held','Carga el Excel de Posiciones'],
-                    [includeHouse,includeHouse&&category?(fundUniverseState?.records||[]).filter(record=>{
-                        if(normalizeHeaderLabel(record.category||'')!==category)return false;
-                        const saved=typeof OverviewPanel!=='undefined'?OverviewPanel.state.houseFunds.get(record.isin)?.house:undefined;
-                        return saved??(isSantaluciaText(record.name)||isSantaluciaText(fundUniverseCompareManager(record)));
-                    }):[],'house','']
+                    [includeHouse,houseCandidates,'house','']
                 ]){
                     if(!enabled)continue;
                     if(!category){notes.push('Selecciona un fondo origen con categoría');break;}
                     if(!source?.length&&instruction){notes.push(instruction);continue;}
                     const isins=new Set(source.map(record=>normalizeIsin(record.isin)).filter(Boolean));
                     const count=[...isins].filter(isin=>add(isin,group)).length;
-                    notes.push(`${fundUniverseGroupStyles[group].label}: ${count}`);
+                    const summary=group==='house'?`${count}/${isins.size}`:count;
+                    notes.push(`${fundUniverseGroupStyles[group].label}: ${summary}`);
                 }
                 const entries=[...selected.values()].map((item,i)=>{
                     const group=item.house?'house':item.approved&&item.held?'both':item.approved?'approved':item.held?'held':'';
@@ -3354,7 +3358,27 @@
                 });
                 const overlap=entries.filter(item=>item.approved&&item.held).length;
                 if(overlap)notes.push(`${overlap} en ambos grupos`);
-                return {entries,notes};
+                return {entries,notes,houseCandidates,excludedHouse};
+            }
+
+            function renderFundUniverseHouseOptions({houseCandidates,excludedHouse}) {
+                const panel=document.getElementById('fundUniverseCompareHouseOptions');
+                if(!panel)return;
+                const show=houseCandidates.length>1||excludedHouse.size>0;
+                panel.classList.toggle('hidden',!show);
+                if(!show){panel.replaceChildren();return;}
+                panel.innerHTML=`<legend class="px-1 text-xs font-bold">Fondos Santalucía incluidos</legend>
+                    <div class="grid max-h-40 gap-2 overflow-auto sm:grid-cols-2">${houseCandidates.map(record=>`
+                        <label class="flex items-start gap-2"><input type="checkbox" class="mt-1" id="fundUniverseHouse-${escapeHtml(record.isin)}" value="${escapeHtml(record.isin)}" ${excludedHouse.has(record.isin)?'':'checked'} onchange="toggleFundUniverseHouseFund(this)">
+                        <span>${escapeHtml(record.name)} <small class="text-slate-500">(${escapeHtml(record.isin)})</small></span></label>`).join('')}</div>`;
+            }
+
+            function toggleFundUniverseHouseFund(input) {
+                const {id,value,checked}=input;
+                const excluded=fundUniverseCompareState.excludedHouseIsins;
+                if(checked)excluded.delete(value);else excluded.add(value);
+                renderFundUniverseMetricComparison();
+                document.getElementById(id)?.focus();
             }
 
             function updateFundUniverseCompareBenchmarkOptions(selection) {
@@ -3440,7 +3464,8 @@
                 const selection=fundUniverseComparableSelection(origin,selectedProposed);
                 const groupStatus=document.getElementById('fundUniverseCompareGroupStatus');
                 if(groupStatus)groupStatus.textContent=selection.notes.join(' · ');
-                UniverseComparisonCharts.render(origin,selection.entries,selectedProposed);
+                renderFundUniverseHouseOptions(selection);
+                UniverseComparisonCharts.render(origin,selection.entries,selectedProposed,selection.excludedHouse);
                 if (!fundUniverseState?.records?.length) { if (status) status.textContent = 'Carga primero el universo/ranking interno desde Scoring de Cartera.'; if (chart) chart.innerHTML = '<div class="text-sm text-slate-400 text-center py-16">Sin universo cargado.</div>'; if (head) head.innerHTML = ''; if (body) body.innerHTML = ''; return; }
                 if (!origin) { if (status) status.textContent = 'Selecciona un fondo origen para comparar contra su categoria.'; if (chart) chart.innerHTML = '<div class="text-sm text-slate-400 text-center py-16">Selecciona un fondo origen.</div>'; if (head) head.innerHTML = ''; if (body) body.innerHTML = ''; return; }
                 const filters = fundUniverseCompareFilters();
@@ -3451,7 +3476,7 @@
                 const columns = [origin].concat(comparisons).concat(proposed ? [proposed] : []);
                 const labels = [{label:'Fondo origen'},...selection.entries,...(proposed?[{label:'Fondo propuesto'}]:[])];
                 const metrics = fundUniverseMetricConfigs();
-                if (head) head.innerHTML = '<tr><th class="px-3 py-2 text-left">Metrica</th>' + labels.map(({label,group}) => `<th class="px-3 py-2 text-left" ${group?`style="color:${fundUniverseGroupStyles[group].color};border-top:3px solid currentColor"`:''}>${escapeHtml(label)}</th>`).join('') + '</tr>';
+                if (head) head.innerHTML = '<tr><th class="px-3 py-2 text-left">Metrica</th>' + labels.map(({label,group}) => `<th class="px-3 py-2 text-left" ${group?`style="color:${fundUniverseGroupStyles[group].textColor||fundUniverseGroupStyles[group].color};border-top:3px solid ${fundUniverseGroupStyles[group].color}"`:''}>${escapeHtml(label)}</th>`).join('') + '</tr>';
                 if (body) {
                     const identity = '<tr class="bg-slate-50"><td class="px-3 py-2 font-bold">Fondo</td>' + columns.map(r => '<td class="px-3 py-2"><div class="font-bold text-slate-900">' + escapeHtml(r.name) + '</div><div class="font-mono text-[11px] text-slate-500">' + escapeHtml(r.isin) + '</div><div class="text-[11px] text-slate-500">' + escapeHtml(r.category || '-') + '</div></td>').join('') + '</tr>';
                     body.innerHTML = identity + metrics.map(metric => '<tr><td class="px-3 py-2 font-bold text-slate-700">' + escapeHtml(metric.label) + '</td>' + columns.map(r => universeComparisonCell(r, metric, benchmark)).join('') + '</tr>').join('');
@@ -3461,14 +3486,14 @@
                     const managers = compareFilterValues(filters.manager);
                     const activeFilters = [cats.length ? `categoria: ${cats.join(', ')}` : '', managers.length ? `gestora: ${managers.join(', ')}` : ''].filter(Boolean).join(' · ');
                     const compatibleCategory = cats.length ? cats : [origin.category].filter(Boolean);
-                    const compatibleCount = (fundUniverseState.records || []).filter(r => fundRecordMatchesCompareFilters(r, { category: compatibleCategory, manager: filters.manager })).length;
+                    const compatibleCount = (fundUniverseState.records || []).filter(r => !selection.excludedHouse.has(r.isin)&&fundRecordMatchesCompareFilters(r, { category: compatibleCategory, manager: filters.manager })).length;
                     const outOfCategory = proposed && origin.category && normalizeHeaderLabel(proposed.category || '') !== normalizeHeaderLabel(origin.category || '');
                     status.textContent = `${originMatchesFilters ? '' : 'Aviso: el fondo origen no cumple los filtros activos. '}${outOfCategory ? 'Aviso: el fondo propuesto seleccionado pertenece a otra categoria. ' : ''}Categoria origen: ${origin.category || 'Sin categoria'}. ${activeFilters ? `Filtros: ${activeFilters}. ` : ''}Universo compatible: ${compatibleCount} fondos. Comparativa contra: ${benchmark?.isin || '-'}.`;
                 }
-                renderFundUniverseMetricScatter(origin, selection.entries, proposed, proposed ? '' : selectedProposed?.isin);
+                renderFundUniverseMetricScatter(origin, selection.entries, proposed, proposed ? '' : selectedProposed?.isin, selection.excludedHouse);
             }
 
-            function renderFundUniverseMetricScatter(origin, comparisons, proposed, hiddenProposedIsin) {
+            function renderFundUniverseMetricScatter(origin, comparisons, proposed, hiddenProposedIsin, excludedHouse) {
                 const el = document.getElementById('fundUniverseCompareChart');
                 if (!el || !window.Plotly || !origin) return;
                 const xKey = document.getElementById('fundUniverseCompareXAxis')?.value || 'ret3';
@@ -3477,7 +3502,7 @@
                 const metricLabel = key => fundUniverseMetricConfigs(true).find(m => m.key === key)?.label || key;
                 const filters = fundUniverseCompareFilters();
                 const scatterCategory = compareFilterValues(filters.category)[0] || origin.category;
-                const categoryRecords = (fundUniverseState.records || []).filter(r => fundRecordMatchesCompareFilters(r, { category: scatterCategory, manager: filters.manager }) && Number.isFinite(r[xKey]) && Number.isFinite(r[yKey]));
+                const categoryRecords = (fundUniverseState.records || []).filter(r => !excludedHouse.has(r.isin)&&fundRecordMatchesCompareFilters(r, { category: scatterCategory, manager: filters.manager }) && Number.isFinite(r[xKey]) && Number.isFinite(r[yKey]));
                 const highlighted=[origin,...comparisons.map(item=>item.record),proposed].filter(r=>r&&Number.isFinite(r[xKey])&&Number.isFinite(r[yKey]));
                 if (!categoryRecords.length&&!highlighted.length) { if(el.data)Plotly.purge(el);el.innerHTML = '<div class="text-sm text-slate-400 text-center py-16">Sin datos suficientes para los ejes seleccionados.</div>'; return; }
                 if(!el.data)el.replaceChildren();
