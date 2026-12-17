@@ -1385,7 +1385,7 @@
                             <div><label class="text-xs uppercase font-bold text-slate-500">Eje Y</label><select id="fundUniverseCompareYAxis" onchange="renderFundUniverseMetricComparison()" class="mt-1 w-full p-2 border border-slate-300 rounded text-sm bg-white"></select></div>
                             <div><label class="text-xs uppercase font-bold text-slate-500">Tamaño burbuja</label><select id="fundUniverseCompareZAxis" onchange="renderFundUniverseMetricComparison()" class="mt-1 w-full p-2 border border-slate-300 rounded text-sm bg-white"></select></div>
                         </div>
-                        <div id="fundUniverseCompareStatus" class="mb-3 rounded border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">Carga primero el universo/ranking interno desde Datos.</div><div id="fundUniverseCompareChart" class="w-full h-[480px] border border-slate-100 rounded mb-4"></div>
+                        <div id="fundUniverseCompareStatus" class="mb-3 rounded border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">Carga primero el universo/ranking interno desde Datos.</div><div id="fundUniverseCompareChart" class="w-full h-[540px] border border-slate-100 rounded mb-4"></div>
                         <div class="overflow-x-auto border border-slate-100 rounded"><table class="min-w-[1100px] w-full text-xs text-slate-600"><thead id="fundUniverseCompareHead" class="bg-slate-100 text-[11px] uppercase text-slate-500"></thead><tbody id="fundUniverseCompareBody" class="divide-y divide-slate-100"></tbody></table></div>
                     </div>
                     <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
@@ -3517,8 +3517,8 @@
                 const background=categoryRecords.filter(record=>!selectedIsins.has(record.isin));
                 const traces = [];
                 if(background.length)traces.push({ x: background.map(r => r[xKey]), y: background.map(r => r[yKey]), mode: 'markers', type: 'scatter', name: 'Universo categoría', text: background.map(r => escapeHtml(r.name) + '<br>' + escapeHtml(r.isin)), marker: { size: background.map(sizeFor), color: '#cbd5e1', opacity: 0.35, line: { color: '#94a3b8', width: 0.3 } }, hovertemplate: '<b>%{text}</b><br>X: %{x:.2f}<br>Y: %{y:.2f}<extra></extra>' });
-                if(categoryRecords.length)traces.push({ x: [avg(xKey)], y: [avg(yKey)], mode: 'markers+text', type: 'scatter', name: 'Media categoría', text: ['Media categoría'], textposition: 'top center', marker: { size: 16, color: '#111827', symbol: 'diamond' } });
-                const colors = ['#2563eb', '#64748b', '#94a3b8', '#0f766e', '#7c3aed', '#dc2626'];
+                if(categoryRecords.length)traces.push({ x: [avg(xKey)], y: [avg(yKey)], mode: 'markers', type: 'scatter', name: 'Media categoría', hovertemplate:'Media categoría<br>X: %{x:.2f}<br>Y: %{y:.2f}<extra></extra>', marker: { size: 16, color: '#111827', symbol: 'diamond' } });
+                const colors = ['#387f91','#816994','#967044','#527864'];
                 for(const [group,style] of Object.entries(fundUniverseGroupStyles)){
                     const records=comparisons.filter(item=>item.group===group).map(item=>item.record).filter(r=>Number.isFinite(r[xKey])&&Number.isFinite(r[yKey]));
                     if(!records.length)continue;
@@ -3529,16 +3529,20 @@
                 }
                 selected.forEach(({record:r,label:role}, idx) => {
                     if (!Number.isFinite(r[xKey]) || !Number.isFinite(r[yKey])) return;
-                    const nameLines = [];
-                    String(r.name || 'Sin nombre').split(/\s+/).forEach(word => {
-                        const last = nameLines.length - 1;
-                        if (last >= 0 && (nameLines[last] + ' ' + word).length <= 32) nameLines[last] += ' ' + word;
-                        else nameLines.push(word);
-                    });
-                    const label = `${escapeHtml(role)}: ${escapeHtml(r.isin)}<br>${nameLines.map(escapeHtml).join('<br>')}`;
-                    traces.push({ x: [r[xKey]], y: [r[yKey]], mode: 'markers+text', type: 'scatter', name: label, text: [label], textfont: { size: 10 }, textposition: `${r[yKey] > avg(yKey) ? 'bottom' : 'top'} ${r[xKey] < avg(xKey) ? 'right' : 'left'}`, marker: { size: Math.max(16, sizeFor(r)), color: colors[idx % colors.length], line: { color: '#0f172a', width: 1.2 } }, hovertemplate: '<b>' + escapeHtml(r.name) + '</b><br>' + escapeHtml(r.isin) + '<br>X: %{x:.2f}<br>Y: %{y:.2f}<extra></extra>' });
+                    const name=role+' · '+r.isin;
+                    traces.push({x:[r[xKey]],y:[r[yKey]],mode:'markers',type:'scatter',name:escapeHtml(name),
+                        meta:{callout:{title:name,name:r.name||'Sin nombre'},fixedColor:colors[(idx+colors.length-1)%colors.length],financialRole:role==='Origen'?'origin':role==='Propuesto'?'proposal':undefined},
+                        marker:{size:Math.max(16,sizeFor(r)),color:colors[idx%colors.length],line:{color:'#0f172a',width:1.2}},
+                        hovertemplate:'<b>'+escapeHtml(r.name||'Sin nombre')+'</b><br>'+escapeHtml(r.isin)+'<br>X: %{x:.2f}<br>Y: %{y:.2f}<extra>'+escapeHtml(role)+'</extra>'});
                 });
-                FinancialVisuals.newPlot(el, traces, { title: 'Universo ' + (scatterCategory || ''), xaxis: { title: metricLabel(xKey), zeroline: false }, yaxis: { title: metricLabel(yKey), zeroline: false }, margin: { t: 50, l: 60, r: 30, b: 55 }, legend: { orientation: 'h', y: -0.28 }, plot_bgcolor: '#ffffff', paper_bgcolor: '#ffffff' }, { responsive: true });
+                UniverseComparisonCharts.renderScatter(el,traces,{
+                    title:'Universo '+(scatterCategory||''),
+                    xaxis:{title:{text:metricLabel(xKey),standoff:12},automargin:true,zeroline:false},
+                    yaxis:{title:metricLabel(yKey),automargin:true,zeroline:false},
+                    margin:{t:54,l:60,r:30,b:126},
+                    legend:{orientation:'h',xref:'container',yref:'container',x:0.03,y:0.018,xanchor:'left',yanchor:'bottom',font:{size:11}},
+                    hoverlabel:{namelength:-1}
+                });
             }
 
             function parseFundProposalInput(text) {

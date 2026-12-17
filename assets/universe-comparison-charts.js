@@ -5,6 +5,82 @@ const UniverseComparisonCharts=(()=>{
  const esc=value=>escapeHtml(String(value??''));
  const valueText=(value,family)=>Number.isFinite(value)?value.toLocaleString('es-ES',{maximumFractionDigits:2})+(family.pct?' %':''):'—';
  let host,category='',categoryContext='';
+ const scatterRenders=new WeakMap();
+ function leaderCrossesBox(from,to,box){
+  let enter=0,exit=1;
+  for(const [axis,min,max] of [['x',box.left,box.right],['y',box.top,box.bottom]]){
+   const delta=to[axis]-from[axis];
+   if(!delta){if(from[axis]<min||from[axis]>max)return false;continue;}
+   const a=(min-from[axis])/delta,b=(max-from[axis])/delta;
+   enter=Math.max(enter,Math.min(a,b));exit=Math.min(exit,Math.max(a,b));
+   if(enter>exit)return false;
+  }
+  return true;
+ }
+ function scatterCallouts(chart){
+  const {xaxis,yaxis}=chart._fullLayout,width=xaxis._length,height=yaxis._length;
+  const points=chart.data.filter(trace=>trace.visible!==false&&trace.visible!=='legendonly'&&(trace.meta?.callout||trace.name==='Media categoría')).map(trace=>({
+   trace,x:xaxis.d2p(trace.x[0]),y:yaxis.d2p(trace.y[0]),radius:trace.marker.size/2+5
+  })).filter(point=>point.x>=0&&point.x<=width&&point.y>=0&&point.y<=height);
+  const placed=[],annotations=[],fontSize=10;
+  const measure=document.createElement('canvas').getContext('2d');
+  const overlaps=(a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
+  for(const point of points){
+   const label=point.trace.meta?.callout;
+   if(!label)continue;
+   measure.font='bold '+fontSize+'px Arial';
+   const textWidth=Math.min(175,Math.max(126,Math.ceil(measure.measureText(label.title).width)+4));
+   measure.font=fontSize+'px Arial';
+   let fundName=label.name;
+   while(measure.measureText(fundName).width>textWidth){
+    const shortened=fundName.endsWith('…')?fundName.slice(0,-2):fundName.slice(0,-1);
+    fundName=shortened+'…';
+   }
+   const halfWidth=(textWidth+12)/2,halfHeight=20;
+   if(width<2*halfWidth+12||height<2*halfHeight+12)continue;
+   const blocked=points.map(({x,y,radius})=>({left:x-radius,right:x+radius,top:y-radius,bottom:y+radius}));
+   const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
+   const candidates=[];
+   for(const distance of [0,28,58,98,150,230]){
+    for(const [dx,dy] of [[1,-1],[-1,-1],[1,1],[-1,1],[0,-1],[0,1],[1,0],[-1,0]]){
+     const x=clamp(point.x+dx*(halfWidth+point.radius+8+distance),halfWidth+6,width-halfWidth-6);
+     const y=clamp(point.y+dy*(halfHeight+point.radius+7+distance),halfHeight+6,height-halfHeight-6);
+     candidates.push({x,y,left:x-halfWidth,right:x+halfWidth,top:y-halfHeight,bottom:y+halfHeight});
+    }
+   }
+   const available=candidates.filter(candidate=>!blocked.some(marker=>overlaps(candidate,marker))&&!placed.some(other=>overlaps(candidate,other.bounds)));
+   const box=available.find(candidate=>!placed.some(other=>leaderCrossesBox(point,candidate,other.bounds)||leaderCrossesBox(other.point,other.box,candidate)))||available[0];
+   if(!box)continue;
+   placed.push({point,box,bounds:{left:box.left-6,right:box.right+6,top:box.top-6,bottom:box.bottom+6}});
+   annotations.push({text:`<b>${esc(label.title)}</b><br>${esc(fundName)}`,
+    xref:'paper',yref:'paper',x:point.x/width,y:1-point.y/height,ax:box.x-point.x,ay:box.y-point.y,
+    showarrow:true,arrowhead:0,arrowwidth:1,arrowcolor:'#758b9d',standoff:point.radius-2,
+    xanchor:'center',yanchor:'middle',width:textWidth,align:'left',borderpad:5,borderwidth:1,bordercolor:'#cbd8e2',
+    bgcolor:'#ffffff',font:{family:'Arial',size:fontSize,color:'#263b4c'}});
+  }
+  return annotations;
+ }
+ function renderScatter(chart,traces,layout){
+  const previous=scatterRenders.get(chart);
+  if(previous?.afterPlot)chart.removeListener?.('plotly_afterplot',previous.afterPlot);
+  const render={};
+  scatterRenders.set(chart,render);
+  return FinancialVisuals.newPlot(chart,traces,layout,{responsive:true,displaylogo:false}).then(()=>{
+   if(scatterRenders.get(chart)!==render||!chart._fullLayout)return;
+   let lastGeometry='';
+   render.afterPlot=()=>{
+    const {xaxis,yaxis}=chart._fullLayout;
+    const geometry=JSON.stringify([xaxis.range,yaxis.range,xaxis._length,yaxis._length,chart.data.map(trace=>trace.visible)]);
+    if(lastGeometry===geometry)return;
+    lastGeometry=geometry;
+    requestAnimationFrame(()=>{
+     if(scatterRenders.get(chart)===render&&chart._fullLayout&&lastGeometry===geometry)Plotly.relayout(chart,{annotations:scatterCallouts(chart)});
+    });
+   };
+   chart.on('plotly_afterplot',render.afterPlot);
+   render.afterPlot();
+  });
+ }
  function init(){
   const before=document.getElementById('fundUniverseCompareChart');if(!before)return;
   host=document.createElement('section');host.id='universeExtraCharts';host.className='universe-extra-charts';
@@ -18,14 +94,14 @@ const UniverseComparisonCharts=(()=>{
   for(const id of ['universeMetricBarChart','universeMetricRangeChart']){const el=document.getElementById(id);if(window.Plotly)Plotly.purge(el);el.replaceChildren();}
   host.querySelector('#universeExtraMethod').textContent='';
  }
- function render(origin,comparisons,proposed,excludedHouse=new Set()){
+ function render(origin,comparisons,proposed,excludedHouse){
   if(!host)return;
   if(!window.Plotly){empty('No se ha podido cargar la biblioteca de gráficos. Recarga la aplicación.');return;}
   if(!fundUniverseState?.records?.length){empty('Carga el universo para visualizar las dos gráficas.');return;}
   origin ||= resolveFundUniverseInput(document.getElementById('fundUniverseCompareOriginInput')?.value);
   if(!origin){empty('Selecciona un fondo origen en la comparativa.');return;}
   proposed=proposed===undefined?fundUniverseCompareSelectedProposed():proposed;
-  comparisons ||= fundUniverseComparableSelection(origin,proposed).entries;
+  if(!comparisons){({entries:comparisons,excludedHouse}=fundUniverseComparableSelection(origin,proposed));}
   const selected=[{record:origin,role:'Origen'},...comparisons.map(item=>({...item,role:item.label})),...(proposed&&fundUniverseCompareShowsProposed()?[{record:proposed,role:'Propuesto'}]:[])];
   const filters=fundUniverseCompareFilters(),cats=compareFilterValues(filters.category);
   const options=[...new Set((cats.length?cats:[origin.category]).filter(Boolean))];
@@ -60,5 +136,5 @@ const UniverseComparisonCharts=(()=>{
   host.querySelector('#universeExtraMethod').textContent='Bandas numéricas P5–P25–P50–P75–P95, con al menos 5 peers válidos por horizonte; se excluyen los ISIN representados y los duplicados. n indica la muestra de cada horizonte. No son intervalos de confianza. Los datos ausentes se dejan en blanco. Valores del ranking cargado: se conserva su fecha de corte y convención de rentabilidad; no se recalculan con precios. No se estima un periodo desde inicio común sin ese dato en la fuente.'+(family===core.families.score?' El eje de calidad utiliza el score técnico del Excel, no las estrellas.':'');
  }
  document.addEventListener('DOMContentLoaded',init);
- return {render,empty};
+ return {render,empty,renderScatter};
 })();
