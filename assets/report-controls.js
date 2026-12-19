@@ -53,20 +53,21 @@ const ReportControls=(()=>{
     }
     function classTable(rows){const opportunities=rows.filter(r=>shareClassAssessment(r.current).all.length);return opportunities.length?`<table><thead><tr><th>Origen</th><th>Comprobacion de clases</th></tr></thead><tbody>${opportunities.map(r=>`<tr><td>${escapeHtml(r.current?.name||r.isin||'-')}<br>${escapeHtml(r.isin||r.current?.isin||'')}</td><td>${shareClassSummary(r.current)}</td></tr>`).join('')}</tbody></table>`:'<p>No se han identificado clases más baratas en el universo cargado.</p>';}
     function aggregateClasses(){return `<section class="block"><h2>Clases equivalentes y costes</h2>${classTable(aggregateScoringResults.filter(r=>r.included!==false).map(r=>({isin:r.position.isin,current:aggregateStaticRecord(r)})))}</section>`;}
-    function caption(){const o=options();return `${metrics[o.x]} / ${metrics[o.y]} · tamaño: ${o.size==='fixed'?'fijo':metrics[o.size]+'. Escala común para origen, propuesta y peers; magnitud absoluta, mínimo visible y tamaño neutro si falta el dato. Medias: diamantes de referencia.'}`;}
-    async function chart(rows){
+    function caption(showMean=true){const o=options();return `${metrics[o.x]} / ${metrics[o.y]} · tamaño: ${o.size==='fixed'?'fijo':metrics[o.size]+'. Escala común para origen, propuesta y peers; magnitud absoluta, mínimo visible y tamaño neutro si falta el dato.'}${showMean?' Media de categoría en rombo.':''}`;}
+    async function chart(rows,context=null){
         const o=options(),traces=[];
         const valid=r=>r&&Number.isFinite(r[o.x])&&Number.isFinite(r[o.y]);
         const selected=rows.flatMap(r=>[r.current,r.proposed]).filter(valid);
         const overview=rows.length>3;
         const midpoint=key=>selected.length?(Math.min(...selected.map(r=>r[key]))+Math.max(...selected.map(r=>r[key])))/2:0;
         const categories=[...new Set(rows.flatMap(r=>[r.current?.category,r.proposed?.category]).filter(Boolean))];
-        const universe=(fundUniverseState?.records||[]).filter(r=>categories.includes(r.category)&&valid(r));
+        const universe=context?context.peers.filter(valid):(fundUniverseState?.records||[]).filter(r=>categories.includes(r.category)&&valid(r));
         const maxSize=[...selected,...universe].reduce((max,r)=>Number.isFinite(r[o.size])?Math.max(max,Math.abs(r[o.size])):max,0);
         const size=r=>o.size==='fixed'?14:Number.isFinite(r[o.size])?Math.max(5,38*Math.sqrt(Math.abs(r[o.size])/(maxSize||1))):8;
-        const displayed=[...new Map(categories.flatMap(category=>AnalysisCore.sample(universe.filter(r=>r.category===category),1000)).map(r=>[r.isin,r])).values()];
+        const displayed=context?AnalysisCore.sample(universe,1000):[...new Map(categories.flatMap(category=>AnalysisCore.sample(universe.filter(r=>r.category===category),1000)).map(r=>[r.isin,r])).values()];
         if(displayed.length)traces.push({type:'scatter',mode:'markers',name:`Peer group · ${categories.map(escapeHtml).join(' + ')}${displayed.length<universe.length?' (muestra)':''}`,x:displayed.map(r=>r[o.x]),y:displayed.map(r=>r[o.y]),text:displayed.map(r=>escapeHtml(`${r.name} · ${r.isin} · ${r.category}`)),marker:{size:displayed.map(size),opacity:.25,color:'#94a3b8'},hovertemplate:'%{text}<br>X %{x:.2f}<br>Y %{y:.2f}<extra>%{fullData.name}</extra>'});
-        for(const category of categories){
+        if(context&&valid(context.mean))traces.push({type:'scatter',mode:'markers',name:context.mean.name,x:[context.mean[o.x]],y:[context.mean[o.y]],marker:{size:16,symbol:'diamond',color:'#454b53'}});
+        if(!context)for(const category of categories){
             const peers=universe.filter(r=>r.category===category);
             if(!peers.length)continue;
             const mean=key=>peers.reduce((s,r)=>s+r[key],0)/peers.length;
@@ -82,9 +83,9 @@ traces.push({type:'scatter',mode:'markers+text',meta:{financialRole:side==='curr
             }
         }
         if(!traces.length)return '';
-        const height=selected.length<=2?700:900+Math.min(350,Math.ceil(traces.length/2)*35);
+        const height=context?520:selected.length<=2?700:900+Math.min(350,Math.ceil(traces.length/2)*35);
         const div=document.createElement('div');div.style.cssText=`position:fixed;left:-12000px;width:1100px;height:${height}px`;document.body.append(div);
-        try{await FinancialVisuals.newPlot(div,traces,{font:{size:17},xaxis:{title:metrics[o.x],automargin:true},yaxis:{title:metrics[o.y],automargin:true},margin:{t:40,l:95,r:65,b:Math.min(430,80+Math.ceil(traces.length/2)*52)},legend:{orientation:'h',x:0,y:height===700?-.25:-.13,font:{size:14},entrywidth:400,entrywidthmode:'pixels'}},{staticPlot:true});return await Plotly.toImage(div,{format:'png',width:1100,height,scale:2});}finally{Plotly.purge(div);div.remove();}
+        try{await FinancialVisuals.newPlot(div,traces,{font:{size:17},xaxis:{title:metrics[o.x],automargin:true},yaxis:{title:metrics[o.y],automargin:true},margin:{t:40,l:95,r:65,b:context?115:Math.min(430,80+Math.ceil(traces.length/2)*52)},legend:context?{orientation:'h',xref:'container',yref:'container',x:.08,y:.03,yanchor:'bottom',font:{size:13}}:{orientation:'h',x:0,y:height===700?-.25:-.13,font:{size:14},entrywidth:400,entrywidthmode:'pixels'}},{staticPlot:true});return await Plotly.toImage(div,{format:'png',width:1100,height,scale:2});}finally{Plotly.purge(div);div.remove();}
     }
     function figure(image,title){return image?`<figure><figcaption>${escapeHtml(title)}</figcaption><img src="${image}" alt="${escapeHtml(title)}"></figure>`:'<p>Sin datos suficientes para los ejes seleccionados.</p>';}
     function chartNotes(rows){
@@ -101,16 +102,29 @@ traces.push({type:'scatter',mode:'markers+text',meta:{financialRole:side==='curr
         for(const target of targets.filter(t=>!origins.some(o=>o.current?.category&&o.current.category===t.record.category)))groups.push({title:`${target.record.isin} · Propuesta y peers de su categoría`,rows:[{isin:target.record.isin,proposed:target.record}]});
         return groups;
     }
-    async function universeSections(rows){
-        const sections=[];
-        for(const [index,{origin,proposals,role}] of rows.entries()){
-            if(!origin)continue;
+    async function fundSections(rows,showScatter,blocks){
+        if(!showScatter&&!blocks.details&&!blocks.universe)return [];
+        const sections=[],keys=[...new Set([...fundUniverseMetricConfigs().map(metric=>metric.key),...Object.values(ComparisonExtensionsCore.families).flatMap(family=>family.keys),initial.x,initial.y])];
+        for(const [index,{isin,origin,proposals,role='Origen'}] of rows.entries()){
             await waitForUiFrame();
-            setFundProposalBusy(`Generando barras y rango · ${index+1}/${rows.length}…`,true);
-            const {images,family}=await UniverseComparisonCharts.reportImages(origin,proposals,initial.universeMetric,role);
-            const heading=escapeHtml(`${origin.isin} · ${origin.name||'Fondo'}`);
-            const figures=images.length?figure(images[0],'Comparación por indicador')+figure(images[1],'Posición frente al rango de comparables'):'<p>Sin datos para el indicador seleccionado.</p>';
-            sections.push(`<section class="block report-chart-page"><h2>${heading}</h2><p>${escapeHtml(family)} · ${escapeHtml(origin.category||'Categoría sin informar')} · ${escapeHtml(origin.currency||'Divisa sin informar')}</p>${figures}<p>Bandas P5, P25, P50, P75 y P95. Se requieren cinco comparables con dato por plazo, de la misma categoría y divisa, una vez excluidos los fondos representados.</p></section>`);
+            const targets=[...new Map(proposals.filter(record=>record?.isin&&record.isin!==origin?.isin).map(record=>[record.isin,record])).values()];
+            const heading=escapeHtml(`${isin} · ${origin?.name||'Fondo sin identificar'}`);
+            if(!origin){sections.push(`<section class="block"><h2>${heading}</h2><p>Sin datos para comparar este fondo.</p></section>`);continue;}
+            setFundProposalBusy(`Generando comparativa por fondo · ${index+1}/${rows.length}…`,true);
+            const context=UniverseComparisonCharts.reportContext(origin,targets,keys);
+            const reference=targets.length?`Propuesta ${targets.map(record=>escapeHtml(record.isin)).join(', ')}`:'Media de la categoría';
+            const intro=`<p>Referencia · ${reference}</p>${context.mean?'<p class="method-note">Media simple de los comparables de la categoría, con la misma divisa si consta y excluido el fondo analizado.</p>':''}`;
+            const chartRows=[role==='Origen'?{isin,current:origin}:{isin,proposed:origin},...targets.map(record=>({isin:record.isin,proposed:record}))];
+            if(showScatter||blocks.details){
+                const scatter=showScatter?figure(await chart(chartRows,context),caption(Boolean(context.mean)))+chartNotes(chartRows):'';
+                const table=blocks.details?`<h3>Métricas frente a la referencia</h3>${(targets.length?targets:[context.mean]).map(benchmark=>fundProposalMetricReportTable(origin,role,benchmark)).join('')}`:'';
+                sections.push(`<section class="block report-chart-page"><h2>${heading}</h2>${intro}${scatter}${table}</section>`);
+            }
+            if(blocks.universe){
+                const {images,family}=await UniverseComparisonCharts.reportImages(origin,targets,initial.universeMetric,role,context);
+                const figures=images.length?figure(images[0],'Comparación por indicador')+figure(images[1],'Posición frente al rango de comparables'):'<p>Sin datos para el indicador seleccionado.</p>';
+                sections.push(`<section class="block report-chart-page"><h2>${heading} · Barras y rango</h2>${intro}<p>${escapeHtml(family)} · ${escapeHtml(origin.category||'Categoría sin informar')} · ${escapeHtml(origin.currency||'Divisa sin informar')}</p>${figures}<p>Bandas P5, P25, P50, P75 y P95. Se requieren cinco comparables con dato por plazo, de la misma categoría y divisa, una vez excluidos los fondos representados.</p></section>`);
+            }
         }
         return sections;
     }
@@ -143,20 +157,11 @@ traces.push({type:'scatter',mode:'markers+text',meta:{financialRole:side==='curr
         if(b.overview&&!ProposalPortfolio.independent)parts.push(section('Mapa global de la propuesta',figure(await chart(rows),caption())+chartNotes(rows),true));
         if(b.flows)parts.push(section('Flujos de capital por categorías',(ProposalPortfolio.independent?`<p>${ProposalPortfolio.note}</p>`:'')+figure(await CategoryFlows.image(),'Categorías de origen y propuesta · AUM de la cartera'),true));
         if(b.concentration)parts.push(await ProposalCharts.report('concentration'));
-        if(ProposalPortfolio.independent){
-            const detailed=new Set();
-            for(const group of independentComparisons(origins,ProposalPortfolio.targetRows())){
-                if(b.overview||b.pairs)parts.push(section(group.title,figure(await chart(group.rows),caption())+chartNotes(group.rows),true));
-                if(b.details)for(const row of group.rows){const key=(row.current?'current':'proposed')+row.isin;if(!detailed.has(key)){parts.push(section(`${row.isin} · Métricas`,fundProposalMetricReportTable(row),false,true));detailed.add(key);}}
-            }
-        }else if(b.details||b.pairs)for(const row of rows){await waitForUiFrame();const detail=b.details?fundProposalMetricReportTable(row):'';if(b.pairs)parts.push(section(`${row.isin} - Comparativa con el universo`,figure(await chart([row]),caption())+chartNotes([row])+detail,true));else if(b.details)parts.push(section(`${row.isin} - Analisis de sustitucion`,detail));}
-        if(b.universe){
-            const comparisons=ProposalPortfolio.independent?independentComparisons(origins,ProposalPortfolio.targetRows()).map(group=>{
-                const current=group.rows.find(row=>row.current)?.current,proposals=group.rows.map(row=>row.proposed).filter(Boolean);
-                return {origin:current||proposals[0],proposals:current?proposals:[],role:current?'Origen':'Propuesta'};
-            }):rows.map(row=>({origin:row.current,proposals:row.proposed?[row.proposed]:[]}));
-            parts.push(...await universeSections(comparisons));
-        }
+        const fundRows=ProposalPortfolio.independent?independentComparisons(origins,ProposalPortfolio.targetRows()).map(group=>{
+            const first=group.rows[0];
+            return {isin:first.isin,origin:first.current||first.proposed,role:first.proposed?'Propuesta':'Origen',proposals:group.rows.slice(1).map(row=>row.proposed)};
+        }):rows.map(({isin,current,proposed})=>({isin,origin:current||proposed,role:current?'Origen':'Propuesta',proposals:current?[proposed]:[]}));
+        parts.push(...await fundSections(fundRows,b.pairs||(ProposalPortfolio.independent&&b.overview),b));
         const manual=[];for(const row of rows)for(const side of ['current','proposed'])for(const [key,value] of Object.entries(row[side]?.manualOverrides||{}))manual.push(`${row.isin} · ${side==='current'?'origen':'propuesta'} · ${key==='score'?'score técnico':key}: ${value===null?'sin dato':value}`);
         if(b.manual&&manual.length)parts.push(section('Ajustes manuales',manual.map(text=>`<p>${escapeHtml(text)}</p>`).join('')));
         const comparison=['ter','score'].map(key=>{if(ProposalPortfolio.independent){const a=ProposalPortfolio.weighted(key,'current'),b=ProposalPortfolio.weighted(key,'proposed');return `<p>${key.toUpperCase()} ponderado origen / propuesta: ${format(a.value,key)} / ${format(b.value,key)}. Cobertura ${(a.coverage*100).toFixed(1)}% / ${(b.coverage*100).toFixed(1)}%. Son composiciones independientes, no sustituciones uno a uno.</p>`;}const v=AnalysisCore.comparison(rows,key);return `<p>${key.toUpperCase()} comparable: ${format(v.current,key)} / ${format(v.proposed,key)}. Variacion ${Number.isFinite(v.delta)?v.delta.toFixed(2)+(key==='ter'?' pp':''):'-'}. Cobertura ${(v.coverage*100).toFixed(1)}%.</p>`;}).join('');
@@ -171,11 +176,7 @@ traces.push({type:'scatter',mode:'markers+text',meta:{financialRole:side==='curr
         const parts=[],section=(title,html)=>`<section class="block"><h2>${escapeHtml(title)}</h2>${html}</section>`;
         parts.push(section('Diagnóstico de origen','<p>Fondos originales frente a la media de su categoría y peers. No se incluyen alternativas ni estimaciones de ahorro.</p>'));
         if(b.positions)parts.push(section('Posiciones de origen',`<table><tr><th>ISIN</th><th>Fondo</th><th>Peso</th><th>Calidad</th><th>TER</th></tr>${rows.map(r=>`<tr><td>${escapeHtml(r.isin)}</td><td>${escapeHtml(r.current?.name||'Sin identificar')}</td><td>${r.weight.toFixed(2)}%</td><td>${format(r.current?.score,'score')}</td><td>${format(r.current?.ter,'ter')}</td></tr>`).join('')}</table>`));
-        for(const row of rows){
-            if(b.overview||b.pairs||b.comparison)parts.push(`<section class="block report-origin-chart"><h2>${escapeHtml(row.isin)} · Origen y universo</h2>${figure(await chart([row]),caption())}${chartNotes([row])}</section>`);
-            if(b.details){const peers=(fundUniverseState?.records||[]).filter(r=>row.current?.category&&r.category===row.current.category);parts.push(section(`${row.isin} · Métricas y categoría`,`<table><tr><th>Métrica</th><th>Origen</th><th>Media categoría</th><th>Datos disponibles</th></tr>${['score','ter','risk5','ret5'].map(key=>{const values=peers.map(r=>r[key]).filter(Number.isFinite),mean=values.length?values.reduce((s,v)=>s+v,0)/values.length:NaN;return `<tr><td>${escapeHtml(metrics[key])}</td><td>${format(row.current?.[key],key)}</td><td>${format(mean,key)}</td><td>${values.length}</td></tr>`;}).join('')}</table><p>Media por métrica sobre los registros disponibles de la misma categoría. Los datos ausentes no se consideran cero.</p>`));}
-        }
-        if(b.universe)parts.push(...await universeSections(rows.map(row=>({origin:row.current,proposals:[]}))));
+        parts.push(...await fundSections(rows.map(({isin,current})=>({isin,origin:current,proposals:[]})),b.overview||b.pairs||b.comparison,b));
         const body=`<main class="report proposal-report"><header class="cover"><h1>Informe de análisis inicial</h1></header>${parts.join('')}<footer>Santalucía Gestión Patrimonial · Diagnóstico de origen</footer></main>`;
         fundProposalState.reportBodyHtml=body;fundProposalState.reportHtml=buildFundProposalReportDocumentHtml(body);ReportDesign.preview(document.getElementById('fundProposalReportPreview'),fundProposalState.reportHtml);setFundProposalBusy('Informe de origen generado.',false);
     }

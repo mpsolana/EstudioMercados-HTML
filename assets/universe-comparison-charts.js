@@ -97,11 +97,11 @@ const UniverseComparisonCharts=(()=>{
  function indicatorCharts(selected,peers,family,excludedIsins,compact=false){
   const keys=family.keys,labels=keys.map(key=>/\d+$/.test(key)?key.match(/\d+$/)[0]+(key.endsWith('1')?' año':' años'):'Último dato');
   const ranges=core.ranges(peers,keys,excludedIsins);
-  const fullName=item=>compact?`${item.role} · ${item.record.isin}`:`${item.role} · ${item.record.name} · ${item.record.isin}`;
+  const fullName=item=>item.mean?item.role:compact?`${item.role} · ${item.record.isin}`:`${item.role} · ${item.record.name} · ${item.record.isin}`;
   const traceStyle=(item,i)=>({
    name:esc(fullName(item)),
    ...(item.group?{legendgroup:item.group,legendgrouptitle:{text:item.role},showlegend:selected.findIndex(other=>other.group===item.group)===i}:{}),
-   marker:{color:fundUniverseGroupStyles[item.group]?.color||colors[i%colors.length]}
+   marker:{color:item.mean?'#63798d':item.role==='Propuesta'?'#417eae':fundUniverseGroupStyles[item.group]?.color||colors[i%colors.length]}
   });
   const traces=selected.map((item,i)=>({type:'bar',...traceStyle(item,i),x:labels,y:keys.map(key=>Number.isFinite(item.record[key])?item.record[key]:null),text:keys.map(key=>!item.group&&Number.isFinite(item.record[key])?valueText(item.record[key],family):''),textposition:'outside',cliponaxis:false,customdata:keys.map(()=>esc(item.record.category||'Sin categoría')+' · '+esc(item.record.currency||'Divisa sin informar')),hovertemplate:'%{x}<br>%{y:.2f}'+(family.pct?' %':'')+'<br>%{customdata}<extra>%{fullData.name}</extra>'}));
   const shared={paper_bgcolor:'#ffffff',plot_bgcolor:'#ffffff',font:{family:'Arial, sans-serif',color:'#263b4c',size:12},height:490,margin:{t:35,l:60,r:25,b:160},yaxis:{title:family.label+(family.pct?' (%)':''),gridcolor:'#e4e9ed',zerolinecolor:'#97a8b5',automargin:true},legend:{orientation:'h',y:-.25,x:0},hoverlabel:{namelength:-1}};
@@ -110,22 +110,30 @@ const UniverseComparisonCharts=(()=>{
   const shapes=[];ranges.forEach((item,index)=>{if(!item.values)return;for(let i=0;i<4;i++)shapes.push({type:'rect',x0:index-.32,x1:index+.32,y0:item.values[i],y1:item.values[i+1],fillcolor:bands[i],line:{color:'#ffffff',width:1},layer:'below'});});
   const points=selected.map((item,i)=>{
    const style=traceStyle(item,i);
-   return {type:'scatter',mode:item.group?'markers':'markers+text',...style,x:keys.map((_,j)=>j+(i-(selected.length-1)/2)*Math.min(.12,.5/selected.length)),y:keys.map(key=>Number.isFinite(item.record[key])?item.record[key]:null),marker:{...style.marker,size:10,symbol:fundUniverseGroupStyles[item.group]?.symbol||['circle','diamond','triangle-up','square','x'][i%5],line:{color:'#ffffff',width:1}},text:keys.map(key=>!item.group&&Number.isFinite(item.record[key])?valueText(item.record[key],family):''),textfont:{size:11},textposition:'top center',cliponaxis:false,hovertemplate:'%{y:.2f}'+(family.pct?' %':'')+'<extra>%{fullData.name}</extra>'};
+   return {type:'scatter',mode:item.group?'markers':'markers+text',...style,x:keys.map((_,j)=>j+(i-(selected.length-1)/2)*Math.min(.12,.5/selected.length)),y:keys.map(key=>Number.isFinite(item.record[key])?item.record[key]:null),marker:{...style.marker,size:10,symbol:item.mean?'diamond':fundUniverseGroupStyles[item.group]?.symbol||['circle','diamond','triangle-up','square','x'][i%5],line:{color:'#ffffff',width:1}},text:keys.map(key=>!item.group&&Number.isFinite(item.record[key])?valueText(item.record[key],family):''),textfont:{size:11},textposition:'top center',cliponaxis:false,hovertemplate:'%{y:.2f}'+(family.pct?' %':'')+'<extra>%{fullData.name}</extra>'};
   });
   const extent=[...points.flatMap(trace=>trace.y).filter(Number.isFinite),...ranges.flatMap(item=>item.values||[])],min=extent.length?Math.min(...extent):0,max=extent.length?Math.max(...extent):1,pad=Math.max((max-min)*.15,Math.abs(max)*.03,.05);
   return [{data:traces,layout:{...shared,bargap:.25,barmode:'group'}},{data:points,layout:{...shared,shapes,xaxis:{tickmode:'array',tickvals:keys.map((_,i)=>i),ticktext:labels,range:[-.6,keys.length-.4],zeroline:false,showgrid:false},yaxis:{...shared.yaxis,range:[min-pad,max+pad]},annotations:ranges.map((item,i)=>({x:i,y:1.04,yref:'paper',text:`n=${item.count}${item.count<5?' · sin rango':''}`,showarrow:false,captureevents:true,hovertext:item.values?item.values.map((value,j)=>['P5','P25','P50','P75','P95'][j]+': '+valueText(value,family)).join('<br>'):'Se necesitan al menos 5 peers válidos para mostrar el rango.',font:{size:11,color:'#52687a'}}))}}];
 
  }
- async function reportImages(origin,proposals,metric,anchorRole='Origen'){
+ function reportContext(origin,proposals,keys){
   const proposedIsins=new Set(proposals.map(record=>record.isin));
   const {entries,excluded}=fundUniverseComparableSelection(origin,null,false);
-  const selected=[{record:origin,role:anchorRole},...entries.filter(item=>!proposedIsins.has(item.record.isin)).map(item=>({...item,role:item.label})),
-   ...proposals.filter(record=>record.isin!==origin.isin).map(record=>({record,role:'Propuesta'}))];
   const currency=String(origin.currency||'').trim().toUpperCase(),category=normalizeHeaderLabel(origin.category||'');
-  const peers=category&&currency?(fundUniverseState?.records||[]).filter(record=>!excluded.has(record.isin)&&normalizeHeaderLabel(record.category||'')===category&&String(record.currency||'').trim().toUpperCase()===currency):[];
+  const peers=category?[...new Map((fundUniverseState?.records||[]).filter(record=>record.isin&&record.isin!==origin.isin&&!excluded.has(record.isin)&&normalizeHeaderLabel(record.category||'')===category&&(!currency||String(record.currency||'').trim().toUpperCase()===currency)).map(record=>[record.isin,record])).values()]:[];
+  const mean=proposals.length?null:{name:'Media de la categoría',category:origin.category,currency:origin.currency};
+  if(mean)for(const key of keys){
+   const values=peers.map(record=>record[key]).filter(Number.isFinite);
+   mean[key]=values.length?values.reduce((sum,value)=>sum+value,0)/values.length:NaN;
+  }
+  return {peers,mean,comparables:entries.filter(item=>!proposedIsins.has(item.record.isin))};
+ }
+ async function reportImages(origin,proposals,metric,anchorRole,{peers,mean,comparables}){
+  const selected=[{record:origin,role:anchorRole},...comparables.map(item=>({...item,role:item.label})),
+   ...proposals.map(record=>({record,role:'Propuesta'})),...(mean?[{record:mean,role:mean.name,mean:true}]:[])];
   const family=core.families[metric]||core.families.ret;
   if(!selected.some(item=>family.keys.some(key=>Number.isFinite(item.record[key])))&&!peers.some(record=>family.keys.some(key=>Number.isFinite(record[key]))))return {images:[],family:family.label};
-  const charts=indicatorCharts(selected,peers,family,selected.map(item=>item.record.isin),true);
+  const charts=indicatorCharts(selected,origin.currency?peers:[],family,selected.map(item=>item.record.isin),true);
   const div=document.createElement('div');div.style.cssText='position:fixed;left:-12000px;width:960px;height:410px';document.body.append(div);
   const images=[];
   try{
@@ -163,5 +171,5 @@ const UniverseComparisonCharts=(()=>{
   host.querySelector('#universeExtraMethod').textContent='Bandas numéricas P5–P25–P50–P75–P95, con al menos 5 peers válidos por horizonte; se excluyen los ISIN representados y los duplicados. n indica la muestra de cada horizonte. No son intervalos de confianza. Los datos ausentes se dejan en blanco. Valores del ranking cargado: se conserva su fecha de corte y convención de rentabilidad; no se recalculan con precios. No se estima un periodo desde inicio común sin ese dato en la fuente.'+(family===core.families.score?' El eje de calidad utiliza el score técnico del Excel, no las estrellas.':'');
  }
  document.addEventListener('DOMContentLoaded',init);
- return {render,empty,renderScatter,reportImages};
+ return {render,empty,renderScatter,reportContext,reportImages};
 })();

@@ -53,7 +53,7 @@ const {pathToFileURL}=require('node:url');
   });
   for(const box of await page.locator('[data-report-block]').all())await box.uncheck();for(const key of ['pairs','details','waterfall','comparison'])await page.locator(`[data-report-block="${key}"]`).check();
   await page.evaluate(()=>generateFundProposalReport());
-  const initial=await page.evaluate(()=>fundProposalState.reportHtml);assert.match(initial,/Propuesta y peers de su categoría/);assert.match(initial,/chart-data-note/);assert.doesNotMatch(initial,/Cascada de ahorro anual/);assert.doesNotMatch(initial,/Origen y propuesta: TER y score/);
+  const initial=await page.evaluate(()=>fundProposalState.reportHtml);assert.match(initial,/Referencia · Media de la categoría/);assert.match(initial,/chart-data-note/);assert.doesNotMatch(initial,/Cascada de ahorro anual/);assert.doesNotMatch(initial,/Origen y propuesta: TER y score/);
   let initialDownload=page.waitForEvent('download');await page.evaluate(()=>ReportDesign.downloadPdf(fundProposalState.reportHtml,'Independiente.pdf'));await(await initialDownload).saveAs(path.join(out,'independiente.pdf'));
   await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);await page.setViewportSize({width:1440,height:1000});
   const html=await page.evaluate(async()=>{

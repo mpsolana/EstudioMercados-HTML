@@ -3838,19 +3838,20 @@
                 return `<td class="num ${qCls}"${rel}>${formatUniverseMetricValue(value, metric)}</td>`;
             }
 
-            function fundProposalMetricReportTable(row) {
-                const current = row.current;
-                const proposed = row.proposed;
-                const metrics = fundUniverseMetricConfigs().filter(m => ['score', 'ter', 'ret1', 'ret3', 'ret5', 'risk1', 'risk3', 'risk5', 'dd1', 'dd3', 'dd5'].includes(m.key));
-                if(!current||!proposed){
-                    const record=current||proposed;if(!record)return '<p class="method-note">Fondo sin identificar en el universo.</p>';
-                    return `<table class="scoring-report-table"><thead><tr><th>Métrica</th><th>${current?'Origen':'Propuesta'} · ${escapeHtml(record.name)} · ${escapeHtml(record.isin)}</th></tr></thead><tbody>${metrics.map(metric=>`<tr><td>${escapeHtml(metric.label)}</td>${fundProposalMetricReportCell(record,metric,record)}</tr>`).join('')}</tbody></table>`;
-                }
-                return `<table class="scoring-report-table"><colgroup><col style="width:20%"><col style="width:40%"><col style="width:40%"></colgroup><thead><tr><th>Metrica</th><th>Fondo actual</th><th>Fondo propuesto</th></tr></thead><tbody>
-                    <tr><td><b>Nombre</b></td><td>${escapeHtml(current.name || '-')}<br><span class="muted">${escapeHtml(current.isin || '-')}</span></td><td>${escapeHtml(proposed.name || '-')}<br><span class="muted">${escapeHtml(proposed.isin || '-')}</span></td></tr>
-                    <tr><td><b>Categoria</b></td><td>${escapeHtml(current.category || '-')}</td><td>${escapeHtml(proposed.category || '-')}</td></tr>
-                    ${metrics.map(metric => `<tr><td><b>${escapeHtml(metric.label)}</b></td>${fundProposalMetricReportCell(current, metric, proposed)}${fundProposalMetricReportCell(proposed, metric, proposed)}</tr>`).join('')}
-                </tbody></table>`;
+            function fundProposalMetricReportTable(record,role,reference) {
+                if(!record)return '<p class="method-note">Fondo sin identificar en el universo.</p>';
+                const metrics=fundUniverseMetricConfigs().filter(m=>['score','ter','ret1','ret3','ret5','risk1','risk3','risk5','dd1','dd3','dd5'].includes(m.key));
+                const referenceTitle=reference?.isin?'Propuesta':'Media de la categoría';
+                const heading=(fund,label)=>`<th>${escapeHtml(label)}${fund.name&&fund.name!==label?`<br>${escapeHtml(fund.name)}`:''}${fund.isin?`<br>${escapeHtml(fund.isin)}`:''}</th>`;
+                const comparable=reference&&normalizeHeaderLabel(record.category||'')===normalizeHeaderLabel(reference.category||'')&&(!record.currency||!reference.currency||normalizeHeaderLabel(record.currency)===normalizeHeaderLabel(reference.currency));
+                return `<table class="scoring-report-table"><thead><tr><th>Métrica</th>${heading(record,role)}${reference?heading(reference,referenceTitle)+'<th>Fondo menos referencia</th>':''}</tr></thead><tbody>
+                    ${metrics.map(metric=>{
+                        const a=record[metric.key],b=reference?.[metric.key],delta=comparable&&Number.isFinite(a)&&Number.isFinite(b)?a-b:NaN;
+                        const formatted=Number.isFinite(delta)?`${delta>0?'+':''}${delta.toLocaleString('es-ES',{maximumFractionDigits:2})}${metric.key==='score'?' pts':' pp'}`:'—';
+                        const tone=Number.isFinite(delta)&&Math.abs(delta)>1e-9?((metric.lowerBetter?delta<0:delta>0)?'good':'bad'):'';
+                        const base=reference?.isin?fundProposalMetricReportCell(reference,metric,reference):`<td class="num">${metric.key==='score'&&Number.isFinite(b)?b.toLocaleString('es-ES',{maximumFractionDigits:2}):formatUniverseMetricValue(b,metric)}</td>`;
+                        return `<tr><td>${escapeHtml(metric.label)}</td>${fundProposalMetricReportCell(record,metric,reference)}${reference?`${base}<td class="num ${tone}">${formatted}</td>`:''}</tr>`;
+                    }).join('')}</tbody></table>`;
             }
 
             async function buildFundProposalPairChartImage(row) {
