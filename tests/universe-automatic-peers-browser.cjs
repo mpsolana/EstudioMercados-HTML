@@ -70,8 +70,8 @@ const {chromium}=require('playwright');
   assert.ok(!(await columns()).includes(overridden));
   await page.waitForFunction(()=>document.querySelector('#fundUniverseCompareChart').data?.some(trace=>trace.name==='Fondos Santalucía'&&trace.marker.color==='#59a8dd'));
   await page.waitForFunction(ids=>ids.every(id=>document.getElementById(id).data?.filter(trace=>trace.legendgroup==='house').length===2),chartIds.slice(1));
-  const houseOptions=page.locator('#fundUniverseCompareHouseOptions');
-  const individual=houseOptions.locator('#fundUniverseHouse-'+house);
+  const houseOptions=page.locator('#fundUniverseCompareGroupOptions');
+  const individual=houseOptions.locator('#fundUniverseGroup-house-'+house);
   assert.equal(await houseOptions.getByRole('checkbox').count(),2);
   await benchmark.selectOption('comparison:'+house);
   await individual.uncheck();
@@ -106,6 +106,17 @@ const {chromium}=require('playwright');
   assert.equal(await houseOptions.isVisible(),false);
   assert.deepEqual(await columns(),[origin,manual,proposed]);
   await approvedBox.check();await heldBox.check();
+  const approvedIndividual=page.locator('#fundUniverseGroup-approved-'+both),heldIndividual=page.locator('#fundUniverseGroup-held-'+both);
+  await approvedIndividual.uncheck();
+  assert.equal(await heldIndividual.isChecked(),false);
+  assert.ok(!(await columns()).includes(both));
+  await heldIndividual.check();
+  assert.ok((await columns()).includes(both));
+  for(const [group,isin] of [['approved',approved],['held',held]]){
+   const individual=page.locator('#fundUniverseGroup-'+group+'-'+isin);
+   await individual.uncheck();assert.ok(!(await columns()).includes(isin));
+   await individual.check();assert.ok((await columns()).includes(isin));
+  }
   await originInput.fill(other);await page.locator('#fundUniverseCompareOriginPanel button').filter({hasText:other}).click();
   assert.deepEqual(await columns(),[other,manual]);
   for(const [stem,query,option] of [['Category','globales','Bonos globales'],['Manager','Gestora','Gestora A']]){
@@ -133,6 +144,37 @@ const {chromium}=require('playwright');
    await page.locator('#fundUniverseCompareStatus').click();
    await panel.waitFor({state:'hidden',timeout:3000});
   }
+  await page.evaluate(()=>{PortfolioWorkspace.step='proposal';portfolioWorkflowRefresh();});
+  const houseMode=page.getByRole('checkbox',{name:'Comparar con productos de la casa'});
+  await houseMode.check();
+  await page.locator('#fundProposalPortfolioInput').fill(origin+';60%\n'+other+';40%');
+  await page.locator('#fundProposalPortfolioInput').press('Tab');
+  const proposedIsins=()=>page.evaluate(()=>fundProposalState.rows.map(row=>row.proposed?.isin));
+  assert.deepEqual(await proposedIsins(),[fundByManager,other]);
+  await houseMode.uncheck();
+  const regular=await proposedIsins();
+  await houseMode.check();
+  assert.deepEqual(await proposedIsins(),[fundByManager,other]);
+  assert.notDeepEqual(regular,[fundByManager,other]);
+  await page.evaluate(()=>{
+   const peers=Array.from({length:7},(_,i)=>({isin:'LU'+String(100+i).padStart(10,'0'),name:'Comparable '+i,category:'Bonos EUR',currency:'EUR',manager:'Gestora B',ret1:4+i,ret3:5+i,ret5:6+i,ret10:7+i,score:0,ter:.4}));
+   fundUniverseState.records.push(...peers);
+   for(const record of peers)fundUniverseState.isinIndex.set(record.isin,record);
+   PortfolioWorkspace.step='report';portfolioWorkflowRefresh();
+  });
+  await page.locator('[data-report-block="universe"]').check();
+  await page.locator('#reportUniverseMetric').selectOption('ret');
+  for(const block of ['waterfall','comparison','concentration','flows','savings','overview','pairs','details'])await page.locator('[data-report-block="'+block+'"]').uncheck();
+  const reportDownload=page.waitForEvent('download',{timeout:90000});
+  await page.getByRole('button',{name:'Descargar PDF',exact:true}).filter({visible:true}).click();
+  const pdf=await reportDownload;
+  assert.equal(pdf.suggestedFilename(),'Analisis-inicial.pdf');
+  assert.equal(await pdf.failure(),null);
+  if(process.env.GP_INITIAL_PDF)await pdf.saveAs(process.env.GP_INITIAL_PDF);
+  const reportOverview=await page.evaluate(()=>{const doc=new DOMParser().parseFromString(fundProposalState.reportHtml,'text/html');return [...doc.querySelectorAll('section.report-chart-page')].map(section=>[section.querySelector('h2').textContent,section.querySelectorAll('img').length]);});
+  assert.equal(reportOverview.length,2);
+  assert.ok(reportOverview[0][0].includes(origin)&&reportOverview[0][1]===2);
+  assert.ok(reportOverview[1][0].includes(other)&&reportOverview[1][1]===2);
   assert.deepEqual(errors,[]);
   console.log('Comparativa universo: categoría del origen, colores, duplicados, selección manual y retirada de referencias verificados.');
  }finally{await browser.close();}

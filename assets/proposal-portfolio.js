@@ -42,6 +42,7 @@ const ProposalPortfolio=(()=>{
     function render(){
         const panel=document.getElementById('proposalTargetEditor');if(!panel)return;
         panel.hidden=!independent;document.getElementById('proposalMode').value=independent?'independent':'paired';
+        document.getElementById('fundProposalHouseMode').disabled=independent;
         const table=document.getElementById('fundProposalTableBody').closest('table');table.classList.toggle('independent-origin',independent);
         document.getElementById('proposalTargetBody').innerHTML=targets.map((r,i)=>`<tr><td>${escapeHtml(r.record.isin)}</td><td>${escapeHtml(r.record.name)}</td><td>${escapeHtml(r.record.category||'-')}</td>${['weight','ter','score'].map(key=>`<td><input aria-label="${key} destino ${i+1}" type="number" step="any" ${key!=='score'?'min="0"':''} ${key==='weight'?'max="100"':key==='ter'?'max="99.99"':''} value="${Number.isFinite(key==='weight'?r.weight:r.record[key])?(key==='weight'?r.weight:r.record[key]):''}" onchange="ProposalPortfolio.edit(${i},'${key}',this)"></td>`).join('')}<td><button title="Eliminar fondo" aria-label="Eliminar fondo" onclick="ProposalPortfolio.remove(${i})"><i class="fa-solid fa-trash"></i></button></td></tr>`).join('');
         document.getElementById('proposalTargetPicker').innerHTML=renderCompactFundCombobox(fundUniverseState?.records||[],isin=>`ProposalPortfolio.add('${isin}')`,'Añadir ISIN o fondo del universo',{id:'proposalIndependentPicker'});

@@ -2,10 +2,36 @@ const InitialAnalysis = (() => {
     const metrics=[['score','Score'],['ter','TER (%)'],['ret1','Retorno 1A (%)'],['ret3','Retorno 3A (%)'],['ret5','Retorno 5A (%)'],['risk1','Riesgo 1A (%)'],['risk3','Riesgo 3A (%)'],['risk5','Riesgo 5A (%)'],['dd1','Caida maxima 1A (%)'],['dd3','Caida maxima 3A (%)'],['dd5','Caida maxima 5A (%)']];
     let sequence=0,dialog,editingId,selectedProxy;
     function identify(row){return row.id ||= `initial-${++sequence}`;}
+    function houseMode(){return document.getElementById('fundProposalHouseMode')?.checked===true;}
+    function proposeHouse(current){
+        if(!current?.category||!current.currency||isHouseUniverseFund(current))return current;
+        const category=normalizeHeaderLabel(current.category),currency=normalizeHeaderLabel(current.currency),hedging=normalizeHeaderLabel(current.hedging||'');
+        let best=null;
+        for(const candidate of fundUniverseState?.records||[]){
+            if(candidate.isin===current.isin||!Number.isFinite(candidate.score)||normalizeHeaderLabel(candidate.category||'')!==category||normalizeHeaderLabel(candidate.currency||'')!==currency)continue;
+            if(hedging&&normalizeHeaderLabel(candidate.hedging||'')!==hedging||!isHouseUniverseFund(candidate))continue;
+            if(!best||candidate.score>best.score||candidate.score===best.score&&(Number.isFinite(candidate.ter)?candidate.ter:Infinity)<(Number.isFinite(best.ter)?best.ter:Infinity))best=candidate;
+        }
+        return best||current;
+    }
+    function refreshAutomaticProposal(row){
+        if(!row.manualProposal)row.proposed=houseMode()?proposeHouse(row.current):row.recommendations[0]||row.current;
+    }
+    function updateHouseMode(){
+        for(const row of fundProposalState.rows)refreshAutomaticProposal(row);
+        invalidatePortfolioReports();renderFundProposalPortfolio();portfolioWorkflowRefresh();
+    }
     function reconcile(parsed){
         const queues=new Map();
         for(const row of fundProposalState.rows||[]){identify(row);if(!queues.has(row.isin))queues.set(row.isin,[]);queues.get(row.isin).push(row);}
-        return parsed.map(item=>{const previous=queues.get(item.isin)?.shift();if(previous)return {...previous,weight:item.weight};const current=fundUniverseState?.isinIndex.get(item.isin)||null;const recommendations=current?getBetterFundRecommendations(current,5000):[];return {id:`initial-${++sequence}`,...item,current,proposed:recommendations[0]||current,recommendations,cheaperClasses:current?findCheaperShareClasses(current):[],missing:!current};});
+        return parsed.map(item=>{
+            const previous=queues.get(item.isin)?.shift();
+            if(previous?.current)return {...previous,weight:item.weight};
+            const current=fundUniverseState?.isinIndex.get(item.isin)||null;
+            const recommendations=current?getBetterFundRecommendations(current,5000):[];
+            const row={...previous,id:previous?.id||`initial-${++sequence}`,...item,current,recommendations,cheaperClasses:current?findCheaperShareClasses(current):[],missing:!current};
+            refreshAutomaticProposal(row);return row;
+        });
     }
     function sync(){document.getElementById('fundProposalPortfolioInput').value=fundProposalState.rows.map(r=>`${r.isin};${r.weight}%`).join('\n');}
     function changed(){invalidatePortfolioReports();sync();renderFundProposalPortfolio();portfolioWorkflowRefresh();}
@@ -16,8 +42,9 @@ const InitialAnalysis = (() => {
     function metricControl(row,index,side,key){const record=row[side];if(!record)return '-';const manual=Object.hasOwn(record.manualOverrides||{},key);return `<input class="initial-metric-input" aria-label="${key} ${side==='current'?'origen':'propuesta'} fila ${index+1}" type="number" min="0" ${key==='ter'?'max="99.99"':''} step="any" value="${Number.isFinite(record[key])?record[key]:''}" onchange="InitialAnalysis.metric(${index},'${side}','${key}',this)">${manual?`<small>Manual</small><button title="Restablecer ${key}" aria-label="Restablecer ${key}" onclick="InitialAnalysis.restore(${index},'${side}','${key}')"><i class="fa-solid fa-rotate-left"></i></button>`:''}`;}
     function metric(index,side,key,input){
         if(!input.reportValidity())return;const row=fundProposalState.rows[index],base=row[side];if(!base)return;
+        if(side==='proposed')row.manualProposal=true;
         row[side]={...base,manualBase:{...(base.manualBase||{}),[key]:Object.hasOwn(base.manualBase||{},key)?base.manualBase[key]:base[key]},manualOverrides:{...(base.manualOverrides||{}),[key]:input.value===''?null:input.valueAsNumber},[key]:input.value===''?NaN:input.valueAsNumber};
-        if(side==='current')row.recommendations=getBetterFundRecommendations(row.current,5000);row.cheaperClasses=findCheaperShareClasses(row.current);changed();
+        if(side==='current'){row.recommendations=getBetterFundRecommendations(row.current,5000);if(houseMode())refreshAutomaticProposal(row);}row.cheaperClasses=findCheaperShareClasses(row.current);changed();
     }
     function restore(index,side,key){const row=fundProposalState.rows[index],base=row[side];row[side]={...base,[key]:base.manualBase[key],manualOverrides:{...base.manualOverrides},manualBase:{...base.manualBase}};delete row[side].manualOverrides[key];delete row[side].manualBase[key];if(side==='current')row.recommendations=getBetterFundRecommendations(row.current,5000);row.cheaperClasses=findCheaperShareClasses(row.current);changed();}
     function weight(index,input){if(!input.reportValidity()||!Number.isFinite(input.valueAsNumber))return;fundProposalState.rows[index].weight=input.valueAsNumber;changed();}
@@ -44,14 +71,14 @@ const InitialAnalysis = (() => {
         else{record={isin,name,category:dialog.querySelector('#initialOriginCategory').value.trim(),currency:dialog.querySelector('#initialOriginCurrency').value.trim().toUpperCase(),originSource:{mode}};metrics.forEach(([key])=>{const value=dialog.querySelector(`#initialMetric-${key}`).valueAsNumber;record[key]=Number.isFinite(value)?key.startsWith('dd')?-Math.abs(value):value:NaN;});}
         const previous=row.current;
         if(mode==='universe'&&previous?.isin===record.isin&&!previous.originSource){record.manualBase={...previous.manualBase};record.manualOverrides={...previous.manualOverrides};for(const key of Object.keys(record.manualOverrides))record[key]=previous[key];}
-        row.isin=record.isin;row.current=record;row.missing=false;row.recommendations=getBetterFundRecommendations(record,5000);row.cheaperClasses=findCheaperShareClasses(record);if(!row.proposed||row.proposed===previous)row.proposed=row.recommendations[0]||record;dialog.close();changed();
+        row.isin=record.isin;row.current=record;row.missing=false;row.recommendations=getBetterFundRecommendations(record,5000);row.cheaperClasses=findCheaperShareClasses(record);if(houseMode()||!row.proposed||row.proposed===previous)refreshAutomaticProposal(row);dialog.close();changed();
     }
-    function reset(){const row=fundProposalState.rows.find(r=>r.id===editingId);if(!row)return;const previous=row.current;row.current=fundUniverseState?.isinIndex.get(row.isin)||null;row.missing=!row.current;row.cheaperClasses=findCheaperShareClasses(row.current);row.recommendations=row.current?getBetterFundRecommendations(row.current,5000):[];if(row.proposed===previous)row.proposed=row.current;dialog.close();changed();}
+    function reset(){const row=fundProposalState.rows.find(r=>r.id===editingId);if(!row)return;const previous=row.current;row.current=fundUniverseState?.isinIndex.get(row.isin)||null;row.missing=!row.current;row.cheaperClasses=findCheaperShareClasses(row.current);row.recommendations=row.current?getBetterFundRecommendations(row.current,5000):[];if(houseMode())refreshAutomaticProposal(row);else if(row.proposed===previous)row.proposed=row.current;dialog.close();changed();}
     function useLoadedPortfolio(){if(!fundPortfolioRows.length){alert('Carga primero la cartera scoring en Datos.');return;}const fraction=document.getElementById('fundWeightUnit').value==='fraction';document.getElementById('fundProposalPortfolioInput').value=fundPortfolioRows.map(r=>`${r.isin};${fraction?r.weight/100:r.weight}`).join('\n');analyzeFundProposalPortfolio();portfolioWorkflowRefresh();}
     function loadAggregateRows(rows){
         fundProposalState.rows=rows.map(({isin,weight,current})=>({id:`initial-${++sequence}`,isin,weight,current,proposed:current,recommendations:current?getBetterFundRecommendations(current,5000):[],cheaperClasses:current?findCheaperShareClasses(current):[],missing:!current}));
         // A new snapshot starts with no additional substitutions or stale independent targets.
         ProposalPortfolio.reset();changed();
     }
-    return {identify,reconcile,originControl,metricControl,metric,restore,weight,normalize,remove,add,edit,selectProxy,reset,useLoadedPortfolio,loadAggregateRows,close:()=>dialog?.close()};
+    return {identify,reconcile,houseMode,updateHouseMode,originControl,metricControl,metric,restore,weight,normalize,remove,add,edit,selectProxy,reset,useLoadedPortfolio,loadAggregateRows,close:()=>dialog?.close()};
 })();
