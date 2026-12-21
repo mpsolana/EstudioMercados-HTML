@@ -1386,6 +1386,7 @@
                             <div><label class="text-xs uppercase font-bold text-slate-500">Tamaño burbuja</label><select id="fundUniverseCompareZAxis" onchange="renderFundUniverseMetricComparison()" class="mt-1 w-full p-2 border border-slate-300 rounded text-sm bg-white"></select></div>
                         </div>
                         <div id="fundUniverseCompareStatus" class="mb-3 rounded border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">Carga primero el universo/ranking interno desde Datos.</div><div id="fundUniverseCompareChart" class="w-full h-[540px] border border-slate-100 rounded mb-4"></div>
+                        <div id="fundUniverseValueForMoneyChart" class="w-full h-[540px] border border-slate-100 rounded mb-4" aria-label="Value for Money"></div>
                         <div class="overflow-x-auto border border-slate-100 rounded"><table class="min-w-[1100px] w-full text-xs text-slate-600"><thead id="fundUniverseCompareHead" class="bg-slate-100 text-[11px] uppercase text-slate-500"></thead><tbody id="fundUniverseCompareBody" class="divide-y divide-slate-100"></tbody></table></div>
                     </div>
                     <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
@@ -3458,7 +3459,7 @@
 
             function renderFundUniverseMetricComparison() {
                 populateFundUniverseCompareControls();
-                const status = document.getElementById('fundUniverseCompareStatus'), head = document.getElementById('fundUniverseCompareHead'), body = document.getElementById('fundUniverseCompareBody'), chart = document.getElementById('fundUniverseCompareChart');
+                const status = document.getElementById('fundUniverseCompareStatus'), head = document.getElementById('fundUniverseCompareHead'), body = document.getElementById('fundUniverseCompareBody');
                 const origin = resolveFundUniverseInput(document.getElementById('fundUniverseCompareOriginInput')?.value);
                 const selectedProposed = fundUniverseCompareSelectedProposed();
                 const proposed = fundUniverseCompareShowsProposed() ? selectedProposed : null;
@@ -3467,8 +3468,8 @@
                 if(groupStatus)groupStatus.textContent=selection.notes.join(' · ');
                 renderFundUniverseGroupOptions(selection);
                 UniverseComparisonCharts.render(origin,selection.entries,selectedProposed,selection.excluded);
-                if (!fundUniverseState?.records?.length) { if (status) status.textContent = 'Carga primero el universo/ranking interno desde Scoring de Cartera.'; if (chart) chart.innerHTML = '<div class="text-sm text-slate-400 text-center py-16">Sin universo cargado.</div>'; if (head) head.innerHTML = ''; if (body) body.innerHTML = ''; return; }
-                if (!origin) { if (status) status.textContent = 'Selecciona un fondo origen para comparar contra su categoria.'; if (chart) chart.innerHTML = '<div class="text-sm text-slate-400 text-center py-16">Selecciona un fondo origen.</div>'; if (head) head.innerHTML = ''; if (body) body.innerHTML = ''; return; }
+                if (!fundUniverseState?.records?.length) { if (status) status.textContent = 'Carga primero el universo/ranking interno desde Scoring de Cartera.'; clearFundUniverseScatters('Sin universo cargado.'); if (head) head.innerHTML = ''; if (body) body.innerHTML = ''; return; }
+                if (!origin) { if (status) status.textContent = 'Selecciona un fondo origen para comparar contra su categoria.'; clearFundUniverseScatters('Selecciona un fondo origen.'); if (head) head.innerHTML = ''; if (body) body.innerHTML = ''; return; }
                 const filters = fundUniverseCompareFilters();
                 const originMatchesFilters = fundRecordMatchesCompareFilters(origin, filters);
                 const comparisons = selection.entries.map(item=>item.record);
@@ -3491,21 +3492,35 @@
                     const outOfCategory = proposed && origin.category && normalizeHeaderLabel(proposed.category || '') !== normalizeHeaderLabel(origin.category || '');
                     status.textContent = `${originMatchesFilters ? '' : 'Aviso: el fondo origen no cumple los filtros activos. '}${outOfCategory ? 'Aviso: el fondo propuesto seleccionado pertenece a otra categoria. ' : ''}Categoria origen: ${origin.category || 'Sin categoria'}. ${activeFilters ? `Filtros: ${activeFilters}. ` : ''}Universo compatible: ${compatibleCount} fondos. Comparativa contra: ${benchmark?.isin || '-'}.`;
                 }
-                renderFundUniverseMetricScatter(origin, selection.entries, proposed, proposed ? '' : selectedProposed?.isin, selection.excluded);
+                const args=[origin,selection.entries,proposed,proposed?'':selectedProposed?.isin,selection.excluded];
+                renderFundUniverseMetricScatter('fundUniverseCompareChart',...args,{
+                    xKey:document.getElementById('fundUniverseCompareXAxis')?.value||'ret3',
+                    yKey:document.getElementById('fundUniverseCompareYAxis')?.value||'risk3',
+                    zKey:document.getElementById('fundUniverseCompareZAxis')?.value||'aum'
+                });
+                const {x,y,size}=UniverseComparisonCharts.valueForMoneyAxes;
+                renderFundUniverseMetricScatter('fundUniverseValueForMoneyChart',...args,{xKey:x,yKey:y,zKey:size,title:'Value for Money',xTitle:'TER (%)'});
             }
 
-            function renderFundUniverseMetricScatter(origin, comparisons, proposed, hiddenProposedIsin, excluded) {
-                const el = document.getElementById('fundUniverseCompareChart');
-                if (!el || !window.Plotly || !origin) return;
-                const xKey = document.getElementById('fundUniverseCompareXAxis')?.value || 'ret3';
-                const yKey = document.getElementById('fundUniverseCompareYAxis')?.value || 'risk3';
-                const zKey = document.getElementById('fundUniverseCompareZAxis')?.value || 'aum';
+            function scatterEmpty(el,message) {
+                if(!el)return;
+                if(el.data)Plotly.purge(el);
+                el.innerHTML=`<div class="text-sm text-slate-400 text-center py-16">${escapeHtml(message)}</div>`;
+            }
+
+            function clearFundUniverseScatters(message) {
+                for(const id of ['fundUniverseCompareChart','fundUniverseValueForMoneyChart'])scatterEmpty(document.getElementById(id),message);
+            }
+
+            function renderFundUniverseMetricScatter(id,origin,comparisons,proposed,hiddenProposedIsin,excluded,{xKey,yKey,zKey,title,xTitle}) {
+                const el=document.getElementById(id);
+                if(!el||!window.Plotly)return;
                 const metricLabel = key => fundUniverseMetricConfigs(true).find(m => m.key === key)?.label || key;
                 const filters = fundUniverseCompareFilters();
                 const scatterCategory = compareFilterValues(filters.category)[0] || origin.category;
                 const categoryRecords = (fundUniverseState.records || []).filter(r => !excluded.has(r.isin)&&fundRecordMatchesCompareFilters(r, { category: scatterCategory, manager: filters.manager }) && Number.isFinite(r[xKey]) && Number.isFinite(r[yKey]));
                 const highlighted=[origin,...comparisons.map(item=>item.record),proposed].filter(r=>r&&Number.isFinite(r[xKey])&&Number.isFinite(r[yKey]));
-                if (!categoryRecords.length&&!highlighted.length) { if(el.data)Plotly.purge(el);el.innerHTML = '<div class="text-sm text-slate-400 text-center py-16">Sin datos suficientes para los ejes seleccionados.</div>'; return; }
+                if(!categoryRecords.length&&!highlighted.length){scatterEmpty(el,'Sin datos suficientes para los ejes seleccionados.');return;}
                 if(!el.data)el.replaceChildren();
                 const sizing=[...categoryRecords,...highlighted];
                 const zVals = sizing.map(r => zKey && Number.isFinite(r[zKey]) ? Math.max(0, r[zKey]) : 1);
@@ -3537,8 +3552,8 @@
                         hovertemplate:'<b>'+escapeHtml(r.name||'Sin nombre')+'</b><br>'+escapeHtml(r.isin)+'<br>X: %{x:.2f}<br>Y: %{y:.2f}<extra>'+escapeHtml(role)+'</extra>'});
                 });
                 UniverseComparisonCharts.renderScatter(el,traces,{
-                    title:'Universo '+(scatterCategory||''),
-                    xaxis:{title:{text:metricLabel(xKey),standoff:12},automargin:true,zeroline:false},
+                    title:title||'Universo '+(scatterCategory||''),
+                    xaxis:{title:{text:xTitle||metricLabel(xKey),standoff:12},automargin:true,zeroline:false},
                     yaxis:{title:metricLabel(yKey),automargin:true,zeroline:false},
                     margin:{t:54,l:60,r:30,b:126},
                     legend:{orientation:'h',xref:'container',yref:'container',x:0.03,y:0.018,xanchor:'left',yanchor:'bottom',font:{size:11}},

@@ -1,5 +1,6 @@
 const UniverseComparisonCharts=(()=>{
  const core=ComparisonExtensionsCore;
+ const valueForMoneyAxes=Object.freeze({x:'ter',y:'score',size:'aum'});
  const colors=['#204f78','#566f86','#8295a5','#344e65','#9babb8','#173950'];
  const bands=['#e5e9ed','#c9d2da','#9baab7','#63798d'];
  const esc=value=>escapeHtml(String(value??''));
@@ -82,7 +83,7 @@ const UniverseComparisonCharts=(()=>{
   });
  }
  function init(){
-  const before=document.getElementById('fundUniverseCompareChart');if(!before)return;
+  const before=document.getElementById('fundUniverseValueForMoneyChart');if(!before)return;
   host=document.createElement('section');host.id='universeExtraCharts';host.className='universe-extra-charts';
   host.innerHTML=`<div class="universe-chart-controls"><label>Indicador de las dos gráficas<select id="universeExtraMetric">${Object.entries(core.families).map(([key,family])=>`<option value="${key}">${family.label}</option>`).join('')}</select></label><label>Categoría de peers<select id="universeExtraCategory"></select></label></div><p id="universeExtraStatus" role="status">Selecciona un fondo origen en la comparativa.</p><div class="universe-extra-grid"><section><h3>Comparación por indicador</h3><div id="universeMetricBarChart"></div></section><section><h3>Posición frente al rango de peers</h3><div id="universeMetricRangeChart"></div><div class="universe-band-legend">${['P5–P25','P25–P50','P50–P75','P75–P95'].map((label,i)=>`<span><i style="background:${bands[i]}"></i>${label}</span>`).join('')}</div></section></div><p id="universeExtraMethod"></p>`;
   before.after(host);
@@ -171,5 +172,5 @@ const UniverseComparisonCharts=(()=>{
   host.querySelector('#universeExtraMethod').textContent='Bandas numéricas P5–P25–P50–P75–P95, con al menos 5 peers válidos por horizonte; se excluyen los ISIN representados y los duplicados. n indica la muestra de cada horizonte. No son intervalos de confianza. Los datos ausentes se dejan en blanco. Valores del ranking cargado: se conserva su fecha de corte y convención de rentabilidad; no se recalculan con precios. No se estima un periodo desde inicio común sin ese dato en la fuente.'+(family===core.families.score?' El eje de calidad utiliza el score técnico del Excel, no las estrellas.':'');
  }
  document.addEventListener('DOMContentLoaded',init);
- return {render,empty,renderScatter,reportContext,reportImages};
+ return {render,empty,renderScatter,reportContext,reportImages,valueForMoneyAxes};
 })();

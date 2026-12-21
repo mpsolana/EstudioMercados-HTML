@@ -1,11 +1,11 @@
 const ReportControls=(()=>{
     const metrics={risk5:'Riesgo 5A (%)',ret5:'Retorno 5A (%)',ter:'TER (%)',score:'Score',risk3:'Riesgo 3A (%)',ret3:'Retorno 3A (%)',risk1:'Riesgo 1A (%)',ret1:'Retorno 1A (%)',aum:'AUM'};
-    const blocks={waterfall:'Cascada de ahorro anual',comparison:'Origen y propuesta: TER / score',concentration:'Concentración por gestora y categoría',positions:'Tabla de posiciones',changes:'Tabla de cambios',classes:'Clases mas baratas',details:'Detalle de metricas',savings:'Grafica de ahorro',overview:'Comparacion global',pairs:'Graficas por sustitucion',universe:'Barras y rango de comparables por fondo',flows:'Flujos de categorías (AUM)',manual:'Ajustes manuales',methodology:'Metodología y cobertura',sources:'Origen de los datos'};
-    const initial={blocks:Object.fromEntries(Object.keys(blocks).map(k=>[k,k!=='universe'])),includeProposal:true,universeMetric:'ret',x:'risk5',y:'ret5',size:'ter'};
+    const blocks={waterfall:'Cascada de ahorro anual',comparison:'Origen y propuesta: TER / score',concentration:'Concentración por gestora y categoría',positions:'Tabla de posiciones',changes:'Tabla de cambios',classes:'Clases mas baratas',details:'Detalle de metricas',savings:'Grafica de ahorro',overview:'Comparacion global',pairs:'Graficas por sustitucion',universe:'Barras y rango de comparables por fondo',valueForMoney:'Value for Money por fondo',flows:'Flujos de categorías (AUM)',manual:'Ajustes manuales',methodology:'Metodología y cobertura',sources:'Origen de los datos'};
+    const initial={blocks:Object.fromEntries(Object.keys(blocks).map(k=>[k,k!=='universe'&&k!=='valueForMoney'])),includeProposal:true,universeMetric:'ret',x:'risk5',y:'ret5',size:'ter'};
     const managerBlocks={valueForMoney:'TER y score frente a peers',concentration:'Concentración por gestora y categoría',opportunities:'Mapa de oportunidades (uso interno)',summary:'Resumen ejecutivo',impact:'Cambios de TER y score',classes:'Clases más baratas',positions:'Posiciones',changes:'Sustituciones propuestas',exposure:'Exposición por bloques',santa:'Análisis Santalucía',comparisons:'Comparativas por benchmark',methodology:'Metodología y cobertura',sources:'Origen de los datos'};
     const manager={range:'YTD',start:'',end:'',blocks:Object.fromEntries(Object.keys(managerBlocks).map(k=>[k,k!=='opportunities']))};
     let extendApproved=false;
-    function options(){const charts=document.getElementById('reportIncludeCharts')?.checked!==false,details=document.getElementById('reportIncludeDetails')?.checked!==false;return {...initial,blocks:{...initial.blocks,waterfall:charts&&initial.blocks.waterfall,comparison:charts&&initial.blocks.comparison,concentration:charts&&initial.blocks.concentration,flows:charts&&initial.blocks.flows,savings:charts&&initial.blocks.savings,overview:charts&&initial.blocks.overview,pairs:charts&&details&&initial.blocks.pairs,universe:charts&&initial.blocks.universe,details:details&&initial.blocks.details}};}
+    function options(){const charts=document.getElementById('reportIncludeCharts')?.checked!==false,details=document.getElementById('reportIncludeDetails')?.checked!==false;return {...initial,blocks:{...initial.blocks,waterfall:charts&&initial.blocks.waterfall,comparison:charts&&initial.blocks.comparison,concentration:charts&&initial.blocks.concentration,flows:charts&&initial.blocks.flows,savings:charts&&initial.blocks.savings,overview:charts&&initial.blocks.overview,pairs:charts&&details&&initial.blocks.pairs,universe:charts&&initial.blocks.universe,valueForMoney:charts&&initial.blocks.valueForMoney,details:details&&initial.blocks.details}};}
     function changed(){invalidatePortfolioReports();portfolioWorkflowRefresh();}
     function init(){
         ProposalCharts.init();
@@ -54,14 +54,15 @@ const ReportControls=(()=>{
     function classTable(rows){const opportunities=rows.filter(r=>shareClassAssessment(r.current).all.length);return opportunities.length?`<table><thead><tr><th>Origen</th><th>Comprobacion de clases</th></tr></thead><tbody>${opportunities.map(r=>`<tr><td>${escapeHtml(r.current?.name||r.isin||'-')}<br>${escapeHtml(r.isin||r.current?.isin||'')}</td><td>${shareClassSummary(r.current)}</td></tr>`).join('')}</tbody></table>`:'<p>No se han identificado clases más baratas en el universo cargado.</p>';}
     function aggregateClasses(){return `<section class="block"><h2>Clases equivalentes y costes</h2>${classTable(aggregateScoringResults.filter(r=>r.included!==false).map(r=>({isin:r.position.isin,current:aggregateStaticRecord(r)})))}</section>`;}
     function caption(showMean=true){const o=options();return `${metrics[o.x]} / ${metrics[o.y]} · tamaño: ${o.size==='fixed'?'fijo':metrics[o.size]+'. Escala común para origen, propuesta y peers; magnitud absoluta, mínimo visible y tamaño neutro si falta el dato.'}${showMean?' Media de categoría en rombo.':''}`;}
-    async function chart(rows,context=null){
-        const o=options(),traces=[];
+    async function chart(rows,context=null,o=options()){
+        const traces=[];
         const valid=r=>r&&Number.isFinite(r[o.x])&&Number.isFinite(r[o.y]);
         const selected=rows.flatMap(r=>[r.current,r.proposed]).filter(valid);
         const overview=rows.length>3;
-        const midpoint=key=>selected.length?(Math.min(...selected.map(r=>r[key]))+Math.max(...selected.map(r=>r[key])))/2:0;
         const categories=[...new Set(rows.flatMap(r=>[r.current?.category,r.proposed?.category]).filter(Boolean))];
         const universe=context?context.peers.filter(valid):(fundUniverseState?.records||[]).filter(r=>categories.includes(r.category)&&valid(r));
+        const extent=context?[...selected,...universe]:selected;
+        const midpoint=key=>extent.length?(Math.min(...extent.map(r=>r[key]))+Math.max(...extent.map(r=>r[key])))/2:0;
         const maxSize=[...selected,...universe].reduce((max,r)=>Number.isFinite(r[o.size])?Math.max(max,Math.abs(r[o.size])):max,0);
         const size=r=>o.size==='fixed'?14:Number.isFinite(r[o.size])?Math.max(5,38*Math.sqrt(Math.abs(r[o.size])/(maxSize||1))):8;
         const displayed=context?AnalysisCore.sample(universe,1000):[...new Map(categories.flatMap(category=>AnalysisCore.sample(universe.filter(r=>r.category===category),1000)).map(r=>[r.isin,r])).values()];
@@ -78,7 +79,7 @@ const ReportControls=(()=>{
             for(const r of records){
                 const name=escapeHtml(r.name||'Sin nombre').replace(/(.{1,42})(\s|$)/g,'$1<br>').replace(/<br>$/,'');
                 const text=`${label} · ${escapeHtml(r.isin)}<br>${name}`;
-traces.push({type:'scatter',mode:'markers+text',meta:{financialRole:side==='current'?'origin':'proposal'},name:text,x:[r[o.x]],y:[r[o.y]],text:[records.length>3?`${label} · ${escapeHtml(r.name).slice(0,32)}`:text],cliponaxis:false,textfont:{size:records.length>3?12:17},textposition:`${side==='current'?'top':'bottom'} ${r[o.x]<midpoint(o.x)?'right':'left'}`,marker:{color:side==='current'?'#173b63':'#657487',symbol:side==='current'?'circle':'square',size:size(r)},hovertemplate:'%{text}<br>X %{x:.2f}<br>Y %{y:.2f}<extra></extra>'});
+traces.push({type:'scatter',mode:'markers+text',meta:{financialRole:side==='current'?'origin':'proposal'},name:text,x:[r[o.x]],y:[r[o.y]],text:[records.length>3?`${label} · ${escapeHtml(r.name).slice(0,32)}`:text],cliponaxis:false,textfont:{size:records.length>3?12:17},textposition:`${(context?r[o.y]<midpoint(o.y):side==='current')?'top':'bottom'} ${r[o.x]<midpoint(o.x)?'right':'left'}`,marker:{color:side==='current'?'#173b63':'#657487',symbol:side==='current'?'circle':'square',size:size(r)},hovertemplate:'%{text}<br>X %{x:.2f}<br>Y %{y:.2f}<extra></extra>'});
                 if(overview){const trace=traces[traces.length-1];trace.name=label;trace.showlegend=r===records[0];trace.legendgroup=side;}
             }
         }
@@ -88,8 +89,8 @@ traces.push({type:'scatter',mode:'markers+text',meta:{financialRole:side==='curr
         try{await FinancialVisuals.newPlot(div,traces,{font:{size:17},xaxis:{title:metrics[o.x],automargin:true},yaxis:{title:metrics[o.y],automargin:true},margin:{t:40,l:95,r:65,b:context?115:Math.min(430,80+Math.ceil(traces.length/2)*52)},legend:context?{orientation:'h',xref:'container',yref:'container',x:.08,y:.03,yanchor:'bottom',font:{size:13}}:{orientation:'h',x:0,y:height===700?-.25:-.13,font:{size:14},entrywidth:400,entrywidthmode:'pixels'}},{staticPlot:true});return await Plotly.toImage(div,{format:'png',width:1100,height,scale:2});}finally{Plotly.purge(div);div.remove();}
     }
     function figure(image,title){return image?`<figure><figcaption>${escapeHtml(title)}</figcaption><img src="${image}" alt="${escapeHtml(title)}"></figure>`:'<p>Sin datos suficientes para los ejes seleccionados.</p>';}
-    function chartNotes(rows){
-        const o=options(),notes=new Set();
+    function chartNotes(rows,o=options()){
+        const notes=new Set();
         for(const row of rows)for(const [side,label] of [['current','Origen'],['proposed','Propuesta']]){
             if(!(side in row))continue;
             const record=row[side],missing=[...new Set([o.x,o.y,...(o.size==='fixed'?[]:[o.size])])].filter(key=>!Number.isFinite(record?.[key]));
@@ -103,7 +104,7 @@ traces.push({type:'scatter',mode:'markers+text',meta:{financialRole:side==='curr
         return groups;
     }
     async function fundSections(rows,showScatter,blocks){
-        if(!showScatter&&!blocks.details&&!blocks.universe)return [];
+        if(!showScatter&&!blocks.details&&!blocks.universe&&!blocks.valueForMoney)return [];
         const sections=[],keys=[...new Set([...fundUniverseMetricConfigs().map(metric=>metric.key),...Object.values(ComparisonExtensionsCore.families).flatMap(family=>family.keys),initial.x,initial.y])];
         for(const [index,{isin,origin,proposals,role='Origen'}] of rows.entries()){
             await waitForUiFrame();
@@ -119,6 +120,11 @@ traces.push({type:'scatter',mode:'markers+text',meta:{financialRole:side==='curr
                 const scatter=showScatter?figure(await chart(chartRows,context),caption(Boolean(context.mean)))+chartNotes(chartRows):'';
                 const table=blocks.details?`<h3>Métricas frente a la referencia</h3>${(targets.length?targets:[context.mean]).map(benchmark=>fundProposalMetricReportTable(origin,role,benchmark)).join('')}`:'';
                 sections.push(`<section class="block report-chart-page"><h2>${heading}</h2>${intro}${scatter}${table}</section>`);
+            }
+            if(blocks.valueForMoney){
+                const axes=UniverseComparisonCharts.valueForMoneyAxes;
+                const image=await chart(chartRows,context,axes);
+                sections.push(`<section class="block report-chart-page"><h2>${heading} · Value for Money</h2>${intro}${figure(image,'TER (%) frente a calidad · tamaño de burbuja por AUM')}${chartNotes(chartRows,axes)}</section>`);
             }
             if(blocks.universe){
                 const {images,family}=await UniverseComparisonCharts.reportImages(origin,targets,initial.universeMetric,role,context);
