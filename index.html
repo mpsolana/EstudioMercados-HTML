@@ -66,6 +66,7 @@
     <script defer src="assets/bloomberg-positions.js"></script>
     <script defer src="assets/vendor/local/fflate.min.js"></script>
     <script defer src="assets/workbook-source-patch.js"></script>
+    <script defer src="assets/aggregate-workbook.js"></script>
     <script defer src="assets/shared-data.js"></script>
     <link rel="stylesheet" href="assets/shared-data.css">
     <script defer src="assets/downside-optimizer-core.js"></script>
@@ -1650,6 +1651,7 @@
             }
 
             // Globals to hold loaded portfolio series
+            let aggregateMaster = null;
             let loadedPortfolio = null; // { entries, commonDates, portfolioData, stats }
             let portfolioReportHtml = '';
             let managerReportHtml = '';
@@ -2203,6 +2205,7 @@
             }
 
             async function importBacktestPortfolioWorkbook(workbook, fileName) {
+                if (SharedDataCore.aggregateName(fileName)) throw Error('Carga posicionesGDC en BBDD compartidas.');
                 const weightsSheet = findSheet(workbook, ['weights', 'pesos', 'cartera']) || workbook.SheetNames[0];
                 const weightsRows = sheetRows(workbook, weightsSheet);
                 const entries = weightsRows.map(row => ({
@@ -2501,8 +2504,8 @@
                 if (note && !Object.keys(benchmarks).length) note.textContent = 'Sube una hoja bench para comparar contra indices de referencia.';
             }
 
-            function benchCategoryMeta(key) {
-                const map = loadedPortfolio?.benchCategories || {};
+            function benchCategoryMeta(key, source = loadedPortfolio) {
+                const map = source?.benchCategories || {};
                 const direct = map[key] || map[String(key || '').toLowerCase()];
                 if (direct) return direct;
                 const wanted = normalizeHeaderLabel(key);
@@ -2516,25 +2519,24 @@
                 if (!assetSelect || !benchSelect) return;
                 const assets = loadedPortfolio?.priceSeries || {};
                 const benches = loadedPortfolio?.benchmarks || {};
-                const benchCategories = loadedPortfolio?.benchCategories || {};
                 const currentAsset = assetSelect.value;
                 const currentBench = benchSelect.value;
                 const currentMassiveBench = massiveBenchSelect?.value || '';
                 assetSelect.innerHTML = Object.keys(assets).length
                     ? Object.entries(assets).map(([key, value]) => `<option value="${escapeHtml(key)}">${escapeHtml(value.label || key)}</option>`).join('')
                     : '<option value="">Carga una cartera con hoja prices</option>';
-                const benchOptions = Object.keys(benches).length
+                const benchOptions = (benches, source) => Object.keys(benches).length
                     ? Object.entries(benches).map(([key, value]) => {
-                        const meta = benchCategoryMeta(key);
+                        const meta = benchCategoryMeta(key, source);
                         const cat = meta?.assetClass ? ` - ${meta.assetClass}` : '';
                         return `<option value="${escapeHtml(key)}">${escapeHtml(meta?.name || value.label || key)}${escapeHtml(cat)}</option>`;
                     }).join('')
                     : '<option value="">Carga una hoja bench</option>';
-                benchSelect.innerHTML = benchOptions;
-                if (massiveBenchSelect) massiveBenchSelect.innerHTML = benchOptions;
+                benchSelect.innerHTML = benchOptions(benches, loadedPortfolio);
+                if (massiveBenchSelect) massiveBenchSelect.innerHTML = benchOptions(aggregateMaster?.benchmarks || {}, aggregateMaster);
                 if (assets[currentAsset]) assetSelect.value = currentAsset;
                 if (benches[currentBench]) benchSelect.value = currentBench;
-                if (massiveBenchSelect && benches[currentMassiveBench]) massiveBenchSelect.value = currentMassiveBench;
+                if (massiveBenchSelect && aggregateMaster?.benchmarks[currentMassiveBench]) massiveBenchSelect.value = currentMassiveBench;
                 renderFundComparison();
                 renderMassiveFundComparison();
             }
@@ -2578,12 +2580,13 @@
             }
 
             function massiveComparisonAssetsForBench(benchKey) {
-                const category = String(benchCategoryMeta(benchKey)?.assetClass || '').trim();
+                const category = String(benchCategoryMeta(benchKey,aggregateMaster)?.assetClass || '').trim();
                 const categoryKey = normalizeAssetClassKey(category);
-                const priceSeries = loadedPortfolio?.priceSeries || {};
-                const entries = loadedPortfolio?.entries || [];
+                const priceSeries = aggregateMaster?.priceSeries || {};
+                const entries = aggregateMaster?.entries || [];
                 const entryClassByTicker = new Map(entries.map(e => [String(e.ticker || '').toUpperCase(), e.assetClass || e.asset_class || '']));
-                const candidates = Object.entries(priceSeries).map(([key, series]) => ({
+                const held = new Set(aggregatePositionsState.aggregated.map(row=>row.isin));
+                const candidates = Object.entries(priceSeries).filter(([isin])=>held.has(isin)).map(([key, series]) => ({
                     ...series,
                     key,
                     assetClass: series.assetClass || entryClassByTicker.get(String(key).toUpperCase()) || ''
@@ -2631,10 +2634,10 @@
             function renderMassiveFundComparison() {
                 updateRangeButtons('.massive-fund-range-btn', massiveFundCompareRange);
                 const benchKey = document.getElementById('massiveCompareBenchSelect')?.value;
-                const bench = loadedPortfolio?.benchmarks?.[benchKey];
+                const bench = aggregateMaster?.benchmarks?.[benchKey];
                 const notice = document.getElementById('massiveFundCompareNotice');
                 if (!bench) {
-                    clearMassiveComparisonOutputs('Carga una cartera con hojas prices, weights, bench y bench categ para activar el comparador masivo.');
+                    clearMassiveComparisonOutputs('Carga posicionesGDC con hojas prices, weights, bench y bench categ para activar el comparador masivo.');
                     return;
                 }
                 const { category, candidates, assets } = massiveComparisonAssetsForBench(benchKey);
@@ -4310,6 +4313,7 @@
             }
 
             async function importFundScoringPortfolioFile(file) {
+                if (file && SharedDataCore.aggregateName(file.name)) throw Error('Carga posicionesGDC en BBDD compartidas. Para el cliente usa cartera (cliente particular).');
                 if (!file) return;
                 document.getElementById('fundPortfolioStatus').innerText = 'Leyendo Maestro...';
                 const historyStatus=document.getElementById('masterHistoryStatus');if(historyStatus)historyStatus.textContent='Comprobando históricos...';
@@ -5574,6 +5578,7 @@
                 if (scoringStatus) scoringStatus.innerText = aggregatePositionsState.aggregated.length ? 'Pendiente de analizar' : 'Sin ejecutar';
                 setAggregateScoringProgress(0, 'Pendiente de analizar', false);
                 renderAggregateScoringResults();
+                if (aggregateMaster) { AggregateWorkbook.refreshStatus(); populateFundComparisonControls(); }
             }
 
             async function importApprovedFundsFile(file) {
@@ -8242,14 +8247,13 @@
             }
 
             async function buildManagerMassiveComparisonSections() {
-                const benchmarks = loadedPortfolio?.benchmarks || {};
-                const priceSeries = loadedPortfolio?.priceSeries || {};
+                const benchmarks = aggregateMaster?.benchmarks || {};
                 const sections = [];
-                const entries = Object.entries(benchmarks).filter(([key]) => String(benchCategoryMeta(key)?.assetClass || '').trim());
+                const entries = Object.entries(benchmarks).filter(([key]) => String(benchCategoryMeta(key,aggregateMaster)?.assetClass || '').trim());
                 for (let i = 0; i < entries.length; i++) {
                     const [key, bench] = entries[i];
-                    const category = String(benchCategoryMeta(key)?.assetClass || '').trim();
-                    const assets = Object.values(priceSeries).filter(s => String(s.assetClass || '').toLowerCase().trim() === category.toLowerCase());
+                    const category = String(benchCategoryMeta(key,aggregateMaster)?.assetClass || '').trim();
+                    const { assets } = massiveComparisonAssetsForBench(key);
                     if (!assets.length) continue;
                     setManagerReportProgress(64 + Math.round((i / Math.max(1, entries.length)) * 20), `Capturando comparador ${category}...`);
                     const img = document.getElementById('reportIncludeCharts')?.checked!==false ? await captureMassiveComparisonImage(assets, bench, category) : '';

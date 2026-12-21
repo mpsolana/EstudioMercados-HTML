@@ -42,7 +42,7 @@ const WorkbookSourcePatch=(()=>{
    if(spec.keys&&sourceSheet&&(sourceKeys.some(i=>i<0)||targetKeys.some(i=>i<0)))throw Error(`La estructura de ${spec.name} ha cambiado: no se encuentra su identificador de fila.`);
    const rowLookup=new Map();if(spec.keys&&sourceSheet)originalGrid.slice(1).forEach((row,i)=>{const id=rowKey(row,sourceKeys);if(rowLookup.has(id)&&id.replaceAll('|',''))throw Error(`Hay identificadores duplicados en ${spec.name}. Revisa la BBDD antes de guardar.`);rowLookup.set(id,i+1);});
    const write=(r,c,value,header,keep=false,sourceRow=null)=>{
-    if(keep)return;
+    if(keep||spec.keepCell?.(r,c))return;
     const address=XLSX.utils.encode_cell({r,c}),old=cells.get(address),prior=sourceSheet?.[address];
     if(typeof value==='number'&&!Number.isFinite(value)){
      const targetColumn=columns.indexOf(c),context=sourceRow||grid[r]||[],section=grid.slice(0,Math.min(r+1,grid.length)).reverse().find(row=>row.some(value=>/^(Categoria GDC|ISIN|Modelo|Perfil|Tipo|Parametro)$/i.test(String(value||'')))&&typeof row[targetColumn]==='string'&&row[targetColumn]);

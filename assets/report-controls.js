@@ -45,7 +45,7 @@ const ReportControls=(()=>{
     }
     function state(){return JSON.parse(JSON.stringify({initial:options(),manager,extendApproved}));}
     function periodRows(rows){return AnalysisCore.windowRows(rows,manager.range,manager.start,manager.end,manager.asOf);}
-    function validatePeriod(){if(manager.range==='CUSTOM'&&(!manager.start||!manager.end||manager.start>manager.end))throw new Error('Indica fechas validas para el informe.');const dates=Object.values(loadedPortfolio?.benchmarks||{}).flatMap(b=>(b.data||[]).map(p=>+new Date(p.date))).filter(Number.isFinite);manager.asOf=dates.length?new Date(dates.reduce((a,b)=>Math.max(a,b))):new Date();}
+    function validatePeriod(){if(manager.range==='CUSTOM'&&(!manager.start||!manager.end||manager.start>manager.end))throw new Error('Indica fechas validas para el informe.');const dates=Object.values(aggregateMaster?.benchmarks||{}).flatMap(b=>(b.data||[]).map(p=>+new Date(p.date))).filter(Number.isFinite);manager.asOf=dates.length?new Date(dates.reduce((a,b)=>Math.max(a,b))):new Date();}
     const format=(value,key)=>key==='score'?QualityCore.withTechnical(value):Number.isFinite(value)?value.toFixed(2)+(key==='ter'?'%':''):'-';
     function aggregateComparison(){
         const rows=aggregateScoringResults.filter(r=>r.included!==false).map(r=>({weight:r.position.weight,current:aggregateStaticRecord(r),proposed:aggregateEffectiveRecord(r)}));

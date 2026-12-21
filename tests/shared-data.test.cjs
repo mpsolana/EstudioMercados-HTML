@@ -47,3 +47,10 @@ test('local build bundles every startup dependency and denies network connection
  assert.ok(html.indexOf('offline-runtime.js')<html.indexOf('finance-core.js'));
  assert.doesNotMatch(html,/<(?:script|link)\b[^>]*(?:src|href)=["']https?:/i);
 });
+test('separates the individual and aggregate masters before generic matching',()=>{
+ const sheets=[sheet('weights',['ticker','weight','name','asset_class']),sheet('prices',['date'])];
+ for(const name of ['plantilla_backtesting_cartera.xlsx','plantilla_cartera_posicionesGDC.xlsx','Posiciones GDC.xlsx'])
+  assert.equal(core.classify(sheets,name),'aggregateMaster');
+ assert.equal(core.classify(sheets,'plantilla_backtesting_cartera (cliente particular).xlsx'),'master');
+ assert.equal(core.classify([sheets[0]],'posicionesGDC.xlsx'),null);
+});

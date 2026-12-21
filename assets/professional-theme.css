@@ -166,3 +166,19 @@ body>nav+div{background:#263440!important;box-shadow:none!important}
 .gdc-position-comparison>div>div:not(.js-plotly-plot){padding:14px;color:#566674;font-size:12px}
 .gdc-report-rationale{overflow-wrap:anywhere}
 @media(max-width:900px){.gdc-position-comparison{grid-template-columns:1fr}}
+
+/* Keep the fund identity visible while reviewing metrics and recommendations. */
+.aggregate-positions-table {border-collapse:separate;border-spacing:0}
+.aggregate-positions-table #aggregatePositionsTableBody tr[data-aggregate-bucket] > td:nth-child(n+4):nth-child(-n+14) {
+  font-size:15px;vertical-align:middle;text-align:center!important;font-variant-numeric:tabular-nums;white-space:nowrap;min-width:100px
+}
+.aggregate-positions-table #aggregatePositionsTableBody tr[data-aggregate-bucket] > td:nth-child(6) label {display:flex;justify-content:center}
+.aggregate-positions-table thead th {font-size:14px;white-space:nowrap}
+@media(min-width:850px) {
+  .aggregate-positions-table :is(thead tr,tr[data-aggregate-bucket]) > :nth-child(-n+3) {position:sticky;left:0;z-index:2;background:#fff}
+  .aggregate-positions-table :is(thead tr,tr[data-aggregate-bucket]) > :nth-child(2) {left:var(--isin-left);white-space:nowrap}
+  .aggregate-positions-table :is(thead tr,tr[data-aggregate-bucket]) > :nth-child(3) {left:var(--fund-left);box-shadow:4px 0 6px -4px #62768c}
+  .aggregate-positions-table thead tr > th:nth-child(-n+3) {background:#ebf1f6}
+  .aggregate-positions-table tr.bg-emerald-50 > td:nth-child(-n+3) {background:#edf9f4}
+  .aggregate-positions-table tr.bg-red-50 > td:nth-child(-n+3) {background:#fef2f2}
+}

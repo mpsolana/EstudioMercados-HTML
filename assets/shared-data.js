@@ -37,6 +37,7 @@ const SharedData=(()=>{
   if(role==='positions')valid=bestRowsByDetectedHeader(book,OverviewCore.positionHeaders).some(row=>normalizeIsin(OverviewCore.field(row,OverviewCore.positionColumns.isin)));
   if(role==='universe')valid=sheetRowsFromHeader(book,findSheet(book,['Ranking Completo']),8).some(row=>normalizeIsin(fundCol(row,['ISIN']))&&String(fundCol(row,['Name'])||'').trim());
   if(role==='approved')valid=book.SheetNames.some(name=>rowsByDetectedHeader(book.Sheets[name],['isin','nombre']).some(row=>normalizeIsin(looseRowValue(row,['ISIN']))&&String(looseRowValue(row,['Nombre'])||'').trim()));
+  if(role==='aggregateMaster')AggregateWorkbook.layout(book);
   if(role==='master')valid=book.SheetNames.some(name=>parseFundPortfolioRows(sheetRows(book,name)).length>0);
   if(role==='bloomberg')BloombergPositions.read(book);
   if(!valid)throw Error(`${core.roles[role]}: el formato se reconoce, pero no hay registros válidos. No se ha iniciado la carga.`);
@@ -56,7 +57,10 @@ const SharedData=(()=>{
     const status=item?(core.sameVersion(item,loaded)?'Cargado · '+loaded.sha256.slice(0,10):'Pendiente de cargar'):'Elige un archivo';
     return `<tr><th>${esc(core.roles[role])}</th><td><select aria-label="${esc(core.roles[role])}" data-role="${role}"><option value="">${options.length>1?'Varios candidatos: selecciona uno':'No cargar'}</option>${options.map(row=>`<option value="${esc(row.id)}" ${row.id===state.selection[role]?'selected':''}>${esc(row.file.name)} (${esc(row.path?.join('/')||(row.source==='control'?'Control DNI':row.source==='bloomberg'?'Bloomberg':'BBDD'))})</option>`).join('')}</select></td><td>${item?esc(stamp(item.file.lastModified)):'—'}</td><td>${esc(status)}</td></tr>`;
    }).join('')}</tbody></table></div>`:''}
-   <label class="shared-data-confirm"><input type="checkbox" id="sharedMasterEur" ${state.masterEur?'checked':''}> Si cargo el Maestro, confirmo que todos sus históricos están expresados en EUR.</label>
+   <label class="shared-data-confirm"><input type="checkbox" id="sharedMasterEur" ${state.masterEur?'checked':''}> Confirmo que los históricos de los maestros seleccionados están en EUR.</label>
+   <div class="shared-data-actions"><button type="button" data-action="sync-aggregate">Sincronizar posicionesGDC con Posis</button>
+    <span>«cartera (cliente particular)» para Análisis inicial y Cartera individual · «posicionesGDC» para Posiciones agregadas.</span></div>
+   <p>Usa Posis y Categorización ya cargadas. Solo fondos activos, sin ETF. Tras guardar, pega fechas y precios de Bloomberg en prices, pulsa Actualizar y Cargar selección.</p>
    <details><summary>Cómo se reconocen los archivos y cómo actualizar</summary><p>Se revisan hojas y cabeceras: Ranking Completo (ISIN, Name, Score), Fondos de terceros (ISIN, Nombre y categoría), Maestro (pesos y precios), estados GDC/GICI, Categorización, posiciones (cuenta, ISIN y contravalor EUR), saldos (cuenta, divisa y saldo) y Control DNI (cuenta y perfil en sus columnas habituales). El nombre orienta; no sustituye la validación del formato.</p><p>Para detectar las tres fuentes en un paso, vincula <strong>SL_SLAM_DPTO_GDC - General</strong>. Se revisan los Excel de <strong>Comités/BBDD</strong> y se buscan Control DNI en <strong>Dia Dia GDC &amp; Gestión Pasiva/Dia Dia</strong> y Traspaso Bloomberg en <strong>Cuadro de Mando BI</strong>. Puedes seguir vinculando <strong>Comités/BBDD</strong> por separado. Los botones «Guardar cambios» y «Actualizar archivo de origen» escriben únicamente tras obtener permiso de escritura. Los formatos desconocidos se omiten y se indican abajo.</p><p>¹ La fecha de modificación no es la fecha financiera del contenido. Comprueba que OneDrive ha terminado de sincronizar antes de revisar cambios. Si aparece más de un archivo del mismo tipo, elige el válido; no se decide por la fecha del nombre.</p><p>«Actualizar» vuelve a leer las carpetas vinculadas, pero no sustituye el análisis. Pulsa «Cargar selección» para aplicar lo elegido. Si tu navegador usa selección manual, vuelve a seleccionar los archivos para actualizar. El permiso y la selección duran esta sesión. El identificador SHA-256 permite comparar la misma copia entre compañeros; no certifica que SharePoint esté sincronizado.</p><p>Los saldos en otras divisas requieren los tipos de cambio del panel. Los cambios hechos dentro de la aplicación siguen en memoria y se guardan mediante las exportaciones existentes. La publicación compartida de parametrizaciones se incorporará en una fase posterior.</p></details>
    ${state.batch?`<p class="shared-data-version">Última carga completa desde carpetas: ${esc(state.batch)}. Las importaciones manuales posteriores pueden modificar el análisis.</p>`:''}
    ${state.candidates.some(row=>!row.role)?`<details ${state.candidates.some(row=>row.error)?'open':''}><summary>Archivos no reconocidos (${state.candidates.filter(row=>!row.role).length})</summary><p>${state.candidates.filter(row=>!row.role).map(row=>esc(row.file.name)+' · '+esc(row.error?row.reason:'Formato no compatible con las fuentes admitidas.')).join('<br>')}</p></details>`:''}
@@ -206,7 +210,7 @@ const SharedData=(()=>{
   if(selected.length&&!chosen.length){announce('Todos los archivos elegidos ya están cargados con esta misma versión. Vínculos de origen actualizados; no se repite el análisis.');renderScoringDataStatus();if(typeof GdcModel!=='undefined')GdcModel.renderSaveStatus();return;}
   if(!chosen.length){state.notice='Selecciona al menos un archivo reconocido.';render();return;}
   const eur=host.querySelector('#sharedMasterEur').checked;
-  if(chosen.some(item=>item.role==='master')&&!eur){state.notice='Confirma la moneda EUR de los históricos del Maestro antes de cargarlo.';host.querySelector('[role=status]').textContent=state.notice;return;}
+  if(chosen.some(item=>['master','aggregateMaster'].includes(item.role))&&!eur){state.notice='Confirma la moneda EUR de los históricos del Maestro antes de cargarlo.';host.querySelector('[role=status]').textContent=state.notice;return;}
   const changesModel=chosen.some(item=>item.role==='gdc'||item.role==='gici'),initialMode=GdcModel.state.mode;
   const preservedRf=changesModel&&!chosen.some(item=>item.role==='categories')?(state.loaded.categories?.rfKeys||[]).map(key=>[key,{...GdcModel.state.rfMetrics[key]}]):[];
   await run(()=>PortfolioLoading.run(async()=>{
@@ -229,6 +233,7 @@ const SharedData=(()=>{
      await PortfolioLoading.withRange(40+45*completed/staged.length,40+45*(completed+1)/staged.length,async()=>{
      if(item.role==='universe'){await importFundUniverseFile(item.file);if(!fundUniverseState?.records?.length&&!fundUniverseState?.isinIndex?.size)throw Error('Universo sin registros válidos.');}
      if(item.role==='approved'){await importApprovedFundsFile(item.file);if(!approvedFundsState?.records?.length)throw Error('Fondos aprobados sin registros válidos.');}
+     if(item.role==='aggregateMaster')AggregateWorkbook.activate(book,item.file.name);
      if(item.role==='master'){document.getElementById('portfolioPricesInBase').checked=true;document.getElementById('portfolioBaseCurrency').value='EUR';await importFundScoringPortfolioFile(item.file);}
      if(item.role==='gdc'){GdcModel.loadWorkbook(book,item.file.name);}
      if(item.role==='gici'){GdcModel.switchMode('GICI');GdcModel.loadPriorWorkbook(book);GdcModel.state.source=item.file.name;}
@@ -280,6 +285,7 @@ const SharedData=(()=>{
   if(!handle&&role==='bloomberg')throw Error('Esta copia se cargó solo para lectura. Pulsa «Elegir Excel Bloomberg» en BBDD compartidas y después «Cargar selección» para vincular el archivo. Usa Chrome o Edge si el navegador no ofrece vinculación.');
   // File selection and write permission happen in the user's Save click.
   if(!handle){if(!window.showOpenFilePicker)throw Error('Este navegador no permite sobrescribir el origen. Usa Chrome o Edge con una carpeta vinculada; puedes seguir descargando una copia.');[handle]=await window.showOpenFilePicker({multiple:false,types:[{description:'Excel de origen',accept:{'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':['.xlsx']}}]});}
+  if(role==='aggregateMaster'&&(handle.name!==loaded.name||!core.aggregateName(handle.name)))throw Error('Selecciona el origen de posicionesGDC cargado: '+loaded.name);
   if(!/\.xlsx$/i.test(handle.name))throw Error('El guardado conserva archivos .xlsx. No se convierte ni sobrescribe un .xls.');
   if(await handle.queryPermission({mode:'readwrite'})!=='granted'&&await handle.requestPermission({mode:'readwrite'})!=='granted')throw Error('Chrome no ha concedido permiso de escritura. El origen no se ha modificado.');
   state.busy=true;render();
@@ -297,6 +303,7 @@ const SharedData=(()=>{
    const writable=await handle.createWritable();try{await writable.write(result.bytes);await writable.close();}catch(error){await writable.abort().catch(()=>{});throw error;}
    const written=await handle.getFile(),sha256=await digest(await written.arrayBuffer());if(sha256!==await digest(result.bytes))throw Error('No se ha podido confirmar la copia escrita. Revisa el archivo antes de continuar.');
    Object.assign(loaded,{handle,name:handle.name,sha256,at:Date.now(),...(role==='categories'?{rfKeys:rfKeys(check)}:{})});const candidate=state.candidates.find(item=>item.id===loaded.id);if(candidate)Object.assign(candidate,{file:written,sha256});
+   if(role==='aggregateMaster')AggregateWorkbook.activate(check,written.name);
    if(role==='bloomberg')OverviewPanel.state.bloomberg=BloombergPositions.read(check,written.name);
    const sheets=[...new Set(result.edits.map(edit=>edit.sheet))];
    state.batch='';announce(`Guardado completado en ${handle.name}: ${result.changes} celdas verificadas. Hojas: ${sheets.join(', ')}. OneDrive sincronizará el archivo con SharePoint; comprueba su estado de sincronización.`);return state.notice;
@@ -397,10 +404,22 @@ const SharedData=(()=>{
   };
   return save(mode.toLowerCase(),book,specs);
  }
+ async function syncAggregate(){
+  try{
+   const loaded=state.loaded.aggregateMaster;
+   if(!loaded||loaded.id!==state.selection.aggregateMaster)throw Error('Carga primero la plantilla posicionesGDC elegida en BBDD compartidas.');
+   for(const role of ['positions','categories','aggregateMaster']){
+    const candidate=state.candidates.find(item=>item.id===state.selection[role]);
+    if(candidate&&!core.sameVersion(candidate,state.loaded[role]))throw Error('Pulsa «Cargar selección» antes de sincronizar. Pendiente: '+core.roles[role]);
+   }
+   const specs=[];
+   await save('aggregateMaster',book=>AggregateWorkbook.prepare(book,aggregatePositionsState,OverviewPanel.state.categories,specs),specs);
+  }catch(error){announce(error.message);}
+ }
  function init(){
   const root=document.getElementById('sharedDataMount');if(!root)return;
   host=document.createElement('section');host.id='sharedDataPanel';host.className='shared-data';root.append(host);render();
-  host.addEventListener('click',event=>{const button=event.target.closest('button');if(!button||state.busy)return;if(button.dataset.pick)pick(button.dataset.pick);if(button.dataset.action==='manual-folder'&&manualSource)pickManual(manualSource);if(button.dataset.action==='refresh')refresh();if(button.dataset.action==='load')load();if(button.dataset.action==='load-control')load('control');if(button.dataset.action==='files')host.querySelector('#sharedFiles').click();if(button.dataset.action==='export-catalog'){try{OverviewPanel.exportMarketCatalog();announce('Catálogo de mercados exportado: solo ISIN, nombres, categorías y tickers.');}catch(error){announce(error.message);}}});
+  host.addEventListener('click',event=>{const button=event.target.closest('button');if(!button||state.busy)return;if(button.dataset.action==='sync-aggregate')syncAggregate();if(button.dataset.pick)pick(button.dataset.pick);if(button.dataset.action==='manual-folder'&&manualSource)pickManual(manualSource);if(button.dataset.action==='refresh')refresh();if(button.dataset.action==='load')load();if(button.dataset.action==='load-control')load('control');if(button.dataset.action==='files')host.querySelector('#sharedFiles').click();if(button.dataset.action==='export-catalog'){try{OverviewPanel.exportMarketCatalog();announce('Catálogo de mercados exportado: solo ISIN, nombres, categorías y tickers.');}catch(error){announce(error.message);}}});
   host.addEventListener('change',event=>{
    if(event.target.id==='sharedMasterEur'){state.masterEur=event.target.checked;return;}
    if(event.target.dataset.role){state.selection[event.target.dataset.role]=event.target.value;state.explicit.add(event.target.dataset.role);render();return;}

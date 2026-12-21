@@ -143,7 +143,7 @@ function portfolioWorkspaceReady(){return Boolean(fundUniverseState?.records?.le
 function portfolioWorkspaceWarning(){
     const scope=PortfolioWorkspace.scope,tool=PortfolioWorkspace.tool;
     const missing=[];
-    if(['initial','aggregate','screener','model'].includes(scope)&&!fundUniverseState?.records?.length)missing.push('ranking del universo');
+    if(['initial','aggregate','screener','model'].includes(scope)&&tool!=='massive'&&!fundUniverseState?.records?.length)missing.push('ranking del universo');
     if(scope==='initial'&&!fundPortfolioRows?.length&&!fundProposalState?.rows?.length)missing.push('cartera modelo u origen manual');
     if(scope==='individual'&&tool==='main'&&!loadedPortfolio?.portfolioData?.length)missing.push((window.APP_EXCEL_ONLY?'Maestro con históricos posis/prices':'Maestro con históricos posis/prices o cartera Yahoo'));
     if(scope==='individual'&&tool==='scoring'&&!fundPortfolioRows?.length)missing.push('cartera modelo');
@@ -152,7 +152,7 @@ function portfolioWorkspaceWarning(){
     if(scope==='individual'&&tool==='funds'&&!Object.keys(loadedPortfolio?.priceSeries||{}).length)missing.push((window.APP_EXCEL_ONLY?'Maestro con históricos posis/prices':'Maestro con históricos posis/prices o cartera Yahoo'));
     if(scope==='individual'&&tool==='assets'&&!loadedPortfolio?.portfolioData?.length)missing.push((window.APP_EXCEL_ONLY?'Maestro con históricos posis/prices':'Maestro con históricos posis/prices o cartera Yahoo'));
     if(scope==='aggregate'&&!aggregatePositionsState.rows.length)missing.push('posiciones agregadas');
-    if(scope==='aggregate'&&tool==='massive'&&!Object.keys(loadedPortfolio?.priceSeries||{}).length)missing.push('Maestro con históricos posis/prices');
+    if(scope==='aggregate'&&tool==='massive'&&!Object.keys(aggregateMaster?.priceSeries||{}).length)missing.push('posicionesGDC con históricos en prices');
     if(scope==='model'&&!GdcModel.state.models.length)missing.push('Excel GDC o GICI');
     if(scope==='comparison'&&!PortfolioCompare.state.sources.some(Boolean))return 'Añade una cartera Excel para iniciar la comparativa.';
     return missing.length?`Para completar esta vista, carga: ${missing.join(' y ')}.`:'';
@@ -201,7 +201,7 @@ function invalidatePortfolioReports() {
 function portfolioWorkflowRefresh() {
     const w = PortfolioWorkspace;
     const calculationHelp=document.querySelector('.workspace-calculation-help');if(calculationHelp)calculationHelp.hidden=w.scope!=='individual'||w.step!=='diagnosis'||!['main','yahoo'].includes(w.tool);
-    document.querySelectorAll('[data-workspace-scope]').forEach(b=>{b.disabled=!portfolioWorkspaceReady();});
+    document.querySelectorAll('[data-workspace-scope]').forEach(b=>{b.disabled=!portfolioWorkspaceReady()&&!(b.dataset.workspaceScope==='aggregate'&&aggregatePositionsState.rows.length);});
     document.querySelector('.workspace-steps').hidden=['model','comparison'].includes(w.scope);
     const warning=document.getElementById('workspaceMissingData');warning.textContent=portfolioWorkspaceWarning();warning.parentElement.hidden=!warning.textContent;
     document.getElementById('workspaceOpenData').hidden=w.scope==='comparison';
@@ -254,7 +254,7 @@ function portfolioWorkflowRefresh() {
     const rows = fundProposalState.rows || [];
     const coverage = FinanceCore.weighted(rows, 'ter', 'current').coverage;
     document.getElementById('workspaceContext').textContent = `${w.scope === 'screener' ? 'Screener · universo de fondos' : w.scope === 'aggregate' ? 'Posiciones agregadas · sin backtest consolidado' : w.scope === 'initial' ? 'Analisis inicial · cartera de origen del cliente' : 'Cartera individual · comportamiento historico'} · ${portfolioCalculationSettings().currency} · Revision ${w.revision}`;
-    document.getElementById('workspaceQuality').textContent = `Universo: ${fundUniverseState?.records?.length || 0} fondos · Aprobados por ISIN: ${approvedFundsState.records.length} · Cartera modelo: ${fundPortfolioRows.length} posiciones · Agregado: ${aggregatePositionsState.rows.length} posiciones.\n${rows.length ? `Cobertura TER de la propuesta: ${(coverage * 100).toFixed(1)} %. ` : ''}Score orientativo: compara fondos dentro de la misma categoria. Historicos: ${loadedPortfolio?.sourceLabel || 'pendientes'}.`;
+    document.getElementById('workspaceQuality').textContent = `Universo: ${fundUniverseState?.records?.length || 0} fondos · Aprobados por ISIN: ${approvedFundsState.records.length} · Cartera modelo: ${fundPortfolioRows.length} posiciones · Agregado: ${aggregatePositionsState.rows.length} posiciones.\n${rows.length ? `Cobertura TER de la propuesta: ${(coverage * 100).toFixed(1)} %. ` : ''}Score orientativo: compara fondos dentro de la misma categoria. Históricos: ${PortfolioWorkspace.scope==='aggregate' ? aggregateMaster?.name || 'posicionesGDC pendiente' : loadedPortfolio?.sourceLabel || 'pendientes'}.`;
     if (portfolioHistoryStale()) document.getElementById('workspaceQuality').textContent += '\nHipotesis modificadas: vuelve a cargar o importar la cartera antes de utilizar el backtest.';
     const unadjusted = (loadedPortfolio?.entries || []).filter(e => MarketData.metadata.get(e.ticker)?.priceType === 'close');
     if (unadjusted.length) document.getElementById('workspaceQuality').textContent += `\n${unadjusted.length} activos con cierre sin ajuste: no equivalen necesariamente a retorno total.`;
@@ -382,7 +382,7 @@ function initializePortfolioWorkspace() {
     }
     const aggregate = document.getElementById('aggregatePositionsStatus').closest('.grid').parentElement;
     aggregate.id = 'workspaceAggregate'; aggregate.dataset.workspacePanel = ''; aggregate.classList.add('workspace-panel'); root.append(aggregate);
-    aggregate.insertAdjacentHTML('afterbegin','<p class="workspace-status" role="note">Maestro de posiciones agregadas: carga el Excel con las posiciones agregadas y los históricos de sus activos, no la cartera de un cliente particular. Los pesos representan el conjunto de las posiciones importadas.</p>');
+    aggregate.insertAdjacentHTML('afterbegin','<p class="workspace-status" role="note">El comparador masivo y su informe utilizan posicionesGDC. Los pesos proceden de los fondos de Posis. Actualiza la plantilla en Carga Datos y pega las fechas y precios de Bloomberg en prices antes de recargarla.<br><strong id="aggregateHistoryStatus">posicionesGDC pendiente</strong></p>');
     const committeeGuide='<details class="workspace-status"><summary>Guía para gestores · revisión de fondos y carteras modelo</summary><p>Posiciones agregadas sirve para el comité de selección: revisar calidad, costes, clases y alternativas, y documentar mantener o sustituir cada fondo y su motivo. Una clase usada como referencia de datos no constituye una operación.</p><p>GDC/GICI sirve para construir las carteras modelo: decidir instrumentos, pesos, bandas y adecuación a cada perfil. Reutiliza la revisión de fondos del comité antes de volver a analizar un candidato.</p><p>En Posiciones agregadas → Informe, pulsa «Transferir cambios a GDC/GICI». Selecciona los perfiles y revisa las sustituciones compatibles. Se conservan los pesos y las posiciones actuales; las propuestas ya distintas del origen se respetan. Las referencias de datos no se transfieren. Después guarda cada tipo afectado con «Actualizar archivo de origen»; el Excel incluye el registro de transferencias.</p></details>';
     aggregate.insertAdjacentHTML('afterbegin',committeeGuide);
     const modelPanel=document.createElement('section');modelPanel.id='workspaceModel';modelPanel.className='workspace-panel';modelPanel.dataset.workspacePanel='';root.append(modelPanel);
@@ -411,6 +411,15 @@ function initializePortfolioWorkspace() {
     upload.querySelector('.grid').classList.replace('xl:grid-cols-5','xl:grid-cols-4');
     const comparePanel=document.createElement('section');comparePanel.id='workspacePortfolioCompare';comparePanel.className='workspace-panel';comparePanel.dataset.workspacePanel='';root.append(comparePanel);
     PortfolioCompare.init();
+    const positionsTable=document.querySelector('.aggregate-positions-table');
+    const [blockHeader,isinHeader]=positionsTable.tHead.rows[0].cells;
+    const pinColumns=new ResizeObserver(()=>{
+        const first=blockHeader.getBoundingClientRect().width;
+        positionsTable.style.setProperty('--isin-left',first+'px');
+        positionsTable.style.setProperty('--fund-left',(first+isinHeader.getBoundingClientRect().width)+'px');
+    });
+    pinColumns.observe(blockHeader);
+    pinColumns.observe(isinHeader);
     document.getElementById('aggregatePositionsTableBody').closest('.mb-5').insertAdjacentHTML('beforebegin','<div class="workspace-tools"><button type="button" onclick="useAggregateChangesInIndividualScoring()"><i class="fa-solid fa-arrow-right" aria-hidden="true"></i> Llevar cartera tras cambios a Análisis inicial</button></div>');
     root.querySelectorAll('.portfolio-subtab-content').forEach(el => { el.dataset.workspacePanel = ''; el.classList.add('workspace-panel'); });
     const compositionMode = document.createElement('label'); compositionMode.className = 'workspace-context';
