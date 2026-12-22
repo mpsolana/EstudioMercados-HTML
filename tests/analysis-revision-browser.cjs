@@ -49,7 +49,12 @@ const {pathToFileURL}=require('node:url');
         await page.locator('[data-report-block="classes"]').check();
         await page.evaluate(()=>generateFundProposalReport());
         const minimal=await page.evaluate(()=>fundProposalState.reportHtml);
-        const opportunityRows=await page.evaluate(()=>{const doc=new DOMParser().parseFromString(fundProposalState.reportHtml,'text/html');return [...doc.querySelectorAll('h2')].find(h=>h.textContent==='Clases mas baratas').parentElement.querySelectorAll('tbody tr').length;});assert.equal(opportunityRows,1);
+        const classCoverage=await page.evaluate(()=>{
+            const doc=new DOMParser().parseFromString(fundProposalState.reportHtml,'text/html');
+            const heading=[...doc.querySelectorAll('h2')].find(h=>h.textContent==='Clases más baratas por ISIN de la cartera final');
+            const expected=new Set(ProposalPortfolio.rows().filter(r=>r.weight>0).map(r=>(r.proposed||r.current)?.isin||r.isin));
+            return [heading.parentElement.querySelectorAll('tbody tr').length,expected.size];
+        });assert.equal(classCoverage[0],classCoverage[1]);
         for(const heading of ['Ajustes manuales','Metodologia y cobertura','Origen de los datos: proxies','Expediente '])assert.equal(minimal.includes(heading),false);
         await page.evaluate(()=>{
             const wb=XLSX.utils.book_new(),sheet=XLSX.utils.aoa_to_sheet([['Asset Class','Return 5Y* (Media)','Return 5Y* (Min)','Return 5Y* (Max)','Risk 5Y* (Media)','KIID Ongoing Charge* (Media)','AUM* (Media)','Fondos'],['Bonos',.06,-.02,.12,.08,.01,1000,2]]);sheet.B2.z='0.00%';XLSX.utils.book_append_sheet(wb,sheet,'Asset Class');

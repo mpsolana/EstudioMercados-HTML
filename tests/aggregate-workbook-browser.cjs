@@ -5,6 +5,7 @@ const {chromium}=require('playwright');
  try{
   const page=await browser.newPage({viewport:{width:1440,height:950}});
   page.setDefaultTimeout(4000);
+  page.setDefaultNavigationTimeout(20000);
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   page.on('dialog',d=>d.accept());
@@ -75,7 +76,56 @@ const {chromium}=require('playwright');
    return [row.isin,row['ter (%) del origen'],row['retorno 3a (%) del origen'],book.Sheets.prices.B2.v,
     item.originOverride.ret3,item.originOverride.ter,item.currentRecord.isin,AggregateModelTransfer.changes()[0].rationale];
   }),['ES0000000001',.4,null,100,7,.4,'ES0000000003','Menor coste']);
+  const report=await page.evaluate(async()=>{
+   const date=year=>new Date(Date.UTC(year,11,30));
+   const series=(years,prices)=>years.map((year,index)=>({date:date(year),price:prices[index]}));
+   const years=[2019,2020,2021,2023,2024];
+   const [actual,destination]=[aggregateScoringResults[0].originalRecord,aggregateScoringResults[0].currentRecord];
+   Object.assign(actual,{ter:1.6,score:2,fundId:'F1',currency:'EUR'});
+   Object.assign(destination,{ter:.9,score:3,fundId:'F2',currency:'EUR'});
+   const cheap={...destination,isin:'ES0000000004',name:'Clase alternativa',ter:.4};
+   fundUniverseState.records.push(cheap);
+   fundUniverseState.isinIndex.set(cheap.isin,cheap);
+   aggregateMaster={...aggregateMaster,priceSeries:{
+    [actual.isin]:{key:actual.isin,label:actual.name,assetClass:'RF',data:series(years,[100,110,110,160,168])},
+    [destination.isin]:{key:destination.isin,label:destination.name,assetClass:'RF',data:series([2023,2024],[100,110])}},
+    benchmarks:{i:{label:'Benchmark RF',data:series(years,[100,105,110.25,120,126])}},benchCategories:{i:{assetClass:'RF'}}};
+   populateFundComparisonControls();
+   setMassiveCompareRange('3M');
+   const ranking=document.querySelector('#massiveAnnualAlphaRanking').textContent;
+   ReportControls.manager.range='YTD';
+   document.getElementById('reportIncludeCharts').checked=false;
+   const rankingReport=await buildManagerMassiveComparisonSections();
+   const row=aggregateScoringResults[0];
+   const summary=aggregateScoringSummary(),alpha=aggregateAnnualAlphaHtml(actual.isin);
+   const other=createAggregateResultState({isin:'ES0000000005',name:'Fondo pendiente'},null,null);
+   const changes=buildManagerProposedChangesSection({...summary,noScore:[other],weak:[other]});
+   document.getElementById('reportIncludeCharts').checked=false;
+   document.getElementById('reportIncludeDetails').checked=false;
+   fundProposalState.rows=[{isin:actual.isin,current:actual,proposed:destination,weight:100}];
+   await ReportControls.generateInitial();
+   const doc=new DOMParser().parseFromString(fundProposalState.reportHtml,'text/html');
+   const classes=[...doc.querySelectorAll('h2')].find(h=>h.textContent.includes('ISIN de la cartera final'))?.parentElement.textContent;
+   window.changesPdf='<!doctype html><html><body><main class="report manager-report">'+changes+rankingReport+'</main></body></html>';
+   return {alpha,changes,classes,ranking,rankingReport,note:row.reviewNote};
+  });
+  assert.match(report.alpha,/33[.,]33.*1\/3.*Benchmark RF/);
+  for(const ranking of [report.ranking,report.rankingReport]){
+   assert.match(ranking,/100(?:[.,]00)?\s*%/);
+   assert.ok(ranking.indexOf('ES0000000003')<ranking.indexOf('ES0000000001'));
+   assert.match(ranking,/2020–2024/);
+   assert.match(ranking,/1 \/ 3/);
+  }
+  assert.match(report.changes,/Fondo actual/);
+  assert.match(report.changes,/Fondo destino/);
+  assert.doesNotMatch(report.changes,/Fondo pendiente/);
+  assert.match(report.changes,/Menor coste/);
+  assert.match(report.classes,/ES0000000003.*ES0000000004.*0\.50 pp/s);
+  assert.doesNotMatch(report.classes,/ES0000000001/);
+  const pdf=page.waitForEvent('download');
+  assert.equal(await page.evaluate(()=>ReportDesign.downloadPdf(window.changesPdf,'Cambios-prueba.pdf')),true);
+  assert.equal((await pdf).suggestedFilename(),'Cambios-prueba.pdf');
   assert.deepEqual(errors,[]);
-  console.log('Aggregate workbook, benchmark isolation and pinned columns OK');
+  console.log('Aggregate workbook, annual ranking, report PDF and final share-class comparison verified');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

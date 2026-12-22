@@ -1184,13 +1184,14 @@
                                 <table class="min-w-full text-sm text-slate-600 aggregate-positions-table">
                                     <thead class="bg-slate-100 text-xs uppercase text-slate-500">
                                         <tr>
-                                            <th class="px-3 py-2 text-left">Bloque</th><th class="px-3 py-2 text-left">ISIN</th><th class="px-3 py-2 text-left">Fondo</th><th class="px-3 py-2 text-right">Clientes/pos.</th><th class="px-3 py-2 text-right">Importe</th><th class="px-3 py-2 text-right">Peso</th><th class="px-3 py-2 text-left">Categoria</th><th class="px-3 py-2 text-right">Calidad</th><th class="px-3 py-2 text-right">TER</th><th class="px-3 py-2 text-right">Ret 1Y</th><th class="px-3 py-2 text-right">Risk 3Y</th><th class="px-3 py-2 text-right">MD 1Y</th><th class="px-3 py-2 text-right">MD 3Y</th><th class="px-3 py-2 text-right">MD 5Y</th><th class="px-3 py-2 text-left">Recomendaciones</th><th class="px-3 py-2 text-left">Matching</th>
+                                            <th class="px-3 py-2 text-left">Bloque</th><th class="px-3 py-2 text-left">ISIN</th><th class="px-3 py-2 text-left">Fondo</th><th class="px-3 py-2 text-right">Clientes/pos.</th><th class="px-3 py-2 text-right">Importe</th><th class="px-3 py-2 text-right">Peso</th><th class="px-3 py-2 text-left">Categoria</th><th class="px-3 py-2 text-right">Calidad</th><th class="px-3 py-2 text-right">TER</th><th class="px-3 py-2 text-right">Ret 1Y</th><th class="px-3 py-2 text-right">Risk 3Y</th><th class="px-3 py-2 text-right">MD 1Y</th><th class="px-3 py-2 text-right">MD 3Y</th><th class="px-3 py-2 text-right">MD 5Y</th><th class="px-3 py-2">Años con alfa &gt; 0</th><th class="px-3 py-2 text-left">Recomendaciones</th><th class="px-3 py-2 text-left">Matching</th>
                                         </tr>
                                     </thead>
                                     <tbody id="aggregatePositionsTableBody" class="divide-y divide-slate-100"></tbody>
                                 </table>
                             </div>
                             <p class="mt-2 text-[11px] text-slate-500">* Cuartiles dentro de la categoria: azul oscuro Q1, azul medio Q2, gris azulado Q3 y gris claro Q4. Q1 es el mejor cuartil; no indica necesariamente rentabilidad positiva.</p>
+                            <p class="mt-1 text-[11px] text-slate-500">Alfa positivo del ISIN en Posis frente al benchmark de su categoría. Se comparan cierres comunes de diciembre consecutivos y se muestran los años en positivo sobre el total de años completos con datos.</p>
                         </div>
 
                         <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 mb-5">
@@ -1241,6 +1242,7 @@
                         <div id="massiveFundCompareNotice" class="text-xs text-slate-500 mb-3">Selecciona un benchmark: se mostraran automaticamente los activos de prices con la misma categoria definida en weights / bench categ.</div>
                         <div id="massiveFundCompareChart" class="w-full h-[430px] border border-slate-100 rounded"></div>
                     </div>
+                    <div id="massiveAnnualAlphaRanking" class="bg-white rounded-xl border border-slate-200 shadow-sm p-5" hidden></div>
                     <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
                         <h4 class="font-bold text-slate-800 mb-3 border-l-4 border-blue-600 pl-3">Rentabilidad y alfa por periodo</h4>
                         <div class="overflow-x-auto">
@@ -1853,6 +1855,78 @@
                     };
                 }).filter(Boolean).sort((a, b) => a.date - b.date);
                 return filterAlignedRowsByRange(rows, range);
+            }
+
+            function closedYearComparison(rows, beforeYear = new Date().getUTCFullYear()) {
+                const december = new Map();
+                for (const row of rows) {
+                    const year = row.date.getUTCFullYear();
+                    if (year >= beforeYear || row.assetDate.getUTCMonth() !== 11 || row.benchDate.getUTCMonth() !== 11
+                        || row.assetDate.getUTCFullYear() !== year || row.benchDate.getUTCFullYear() !== year) continue;
+                    december.set(year, row);
+                }
+                return [...december].flatMap(([year, end]) => {
+                    const start = december.get(year - 1);
+                    if (!start) return [];
+                    const asset = end.asset / start.asset - 1;
+                    const bench = end.bench / start.bench - 1;
+                    return [{ year, asset, bench, alpha: asset - bench }];
+                }).reverse();
+            }
+
+            const aggregateAlphaCache = new WeakMap();
+            function aggregateAnnualAlphaHtml(isin) {
+                if (!aggregateMaster) return '—';
+                let cache = aggregateAlphaCache.get(aggregateMaster);
+                if (!cache) { cache = new Map(); aggregateAlphaCache.set(aggregateMaster, cache); }
+                if (cache.has(isin)) return cache.get(isin);
+                const fund = aggregateMaster.priceSeries[isin];
+                const category = normalizeAssetClassKey(fund?.assetClass);
+                const matches = category ? Object.entries(aggregateMaster.benchmarks).filter(([key]) =>
+                    normalizeAssetClassKey(benchCategoryMeta(key, aggregateMaster)?.assetClass) === category) : [];
+                const html = matches.map(([, bench]) => {
+                    const years = closedYearComparison(alignedSeriesRows(fund.data, bench.data));
+                    const positive = years.filter(row => row.alpha > 1e-10).length;
+                    return '<div><strong>' + (years.length ? fmtPct(positive / years.length) + ' (' + positive + '/' + years.length + ')' : '—')
+                        + '</strong><br><small>' + escapeHtml(bench.label) + '</small></div>';
+                }).join('') || '—';
+                cache.set(isin, html);
+                return html;
+            }
+
+            function annualAlphaRankingHtml(assets, bench, category) {
+                const ranked = assets.map(asset => {
+                    const years = closedYearComparison(alignedSeriesRows(asset.data || [], bench.data));
+                    const total = years.length;
+                    const positive = years.filter(row => row.alpha > 1e-10).length;
+                    return { asset, years, total, positive, ratio: total ? positive / total : -1 };
+                }).sort((a,b) => b.ratio - a.ratio || b.total - a.total || a.asset.label.localeCompare(b.asset.label, 'es'));
+                let rank = 0;
+                const rows = ranked.map(({asset, years, total, positive, ratio}, index) => {
+                    if (index === 0 || ranked[index-1].ratio !== ratio) rank = index + 1;
+                    const first = years.at(-1)?.year, last = years[0]?.year;
+                    const period = !total ? 'Sin años completos' : first === last ? String(first) : first+'–'+last;
+                    return `<tr><td class="px-3 py-2">${total?rank:'—'}</td>
+                        <td class="px-3 py-2">${escapeHtml(asset.label)}<br><small>${escapeHtml(asset.key)}</small></td>
+                        <td class="px-3 py-2"><strong>${total?fmtPct(ratio):'—'}</strong></td>
+                        <td class="px-3 py-2">${total?positive+' / '+total:'—'}</td>
+                        <td class="px-3 py-2">${period}</td></tr>`;
+                }).join('');
+                return `<h3 class="font-bold text-slate-800 mb-2">Consistencia anual frente al benchmark</h3>
+                    <p class="mb-2">${escapeHtml(category)} · ${escapeHtml(bench.label)}</p>
+                    <div class="overflow-x-auto"><table class="min-w-full text-sm text-slate-600"><thead class="bg-slate-100"><tr>
+                    <th class="px-3 py-2">Puesto</th><th class="px-3 py-2 text-left">Fondo</th><th class="px-3 py-2">% años con alfa positivo</th><th class="px-3 py-2">Positivos / analizados</th><th class="px-3 py-2">Periodo analizado</th>
+                    </tr></thead><tbody>${rows||'<tr><td colspan="5">Sin fondos de Posis para este benchmark.</td></tr>'}</tbody></table></div>
+                    <p class="method-note mt-2 text-xs text-slate-600">Histórico común de cada fondo e índice entre cierres consecutivos de diciembre. Se excluyen años incompletos y huecos. El ranking usa todo el histórico disponible. Los empates comparten puesto.</p>`;
+            }
+
+            function annualAlphaRankingAssets(category) {
+                const held = new Set(aggregatePositionsState.aggregated.map(row=>row.isin));
+                const key = normalizeAssetClassKey(category);
+                return [...new Map((aggregateMaster?.entries || []).filter(entry=>held.has(entry.ticker)&&
+                    normalizeAssetClassKey(entry.assetClass)===key).map(entry=>[entry.ticker,{
+                        key:entry.ticker,label:entry.name||entry.ticker,data:aggregateMaster.priceSeries[entry.ticker]?.data || []
+                    }])).values()];
             }
 
             function comparisonRangeToMonths(range) {
@@ -2624,6 +2698,8 @@
                     assetSelect.disabled = true;
                 }
                 massiveFundCompareAssetKey = '';
+                const ranking = document.getElementById('massiveAnnualAlphaRanking');
+                if (ranking) { ranking.hidden = true; ranking.innerHTML = ''; }
                 if (message) {
                     const notice = document.getElementById('massiveFundCompareNotice');
                     if (notice) notice.textContent = message;
@@ -2646,11 +2722,19 @@
                     clearMassiveComparisonOutputs('El benchmark seleccionado no tiene categoria en la hoja bench categ.');
                     return;
                 }
+                const ranking = document.getElementById('massiveAnnualAlphaRanking');
+                const showRanking = () => {
+                    if (!ranking) return;
+                    ranking.innerHTML = annualAlphaRankingHtml(annualAlphaRankingAssets(category), bench, category);
+                    ranking.hidden = false;
+                };
                 if (!assets.length) {
                     const available = [...new Set(candidates.map(s => s.assetClass).filter(Boolean))].slice(0, 8).join(', ');
                     clearMassiveComparisonOutputs(`No hay activos en prices/weights con asset_class "${category}". Categorias disponibles: ${available || 'ninguna'}.`);
+                    showRanking();
                     return;
                 }
+                showRanking();
                 const selectedAsset = syncMassiveAssetSelect(assets);
                 const visibleAssetRows = assets.map((asset, index) => ({
                     asset,
@@ -2722,16 +2806,8 @@
                     const rows = [];
                     assets.forEach(asset => {
                         const aligned = alignedSeriesRows(asset.data, bench.data, 'ALL');
-                        const yearly = new Map();
-                        aligned.forEach(r => {
-                            const y = r.date.getUTCFullYear();
-                            if (!yearly.has(y)) yearly.set(y, []);
-                            yearly.get(y).push(r);
-                        });
-                        [...yearly.entries()].sort((a, b) => b[0] - a[0]).slice(0, 10).forEach(([year, yrRows]) => {
-                            const ret = periodReturnFromRows(yrRows, null);
-                            if (!ret || yrRows.length < 2) return;
-                            const alpha = ret.asset - ret.bench;
+                        closedYearComparison(aligned).slice(0, 10).forEach(({year, asset:assetReturn, bench:benchReturn, alpha}) => {
+                            const ret = {asset:assetReturn, bench:benchReturn};
                             rows.push(`<tr>
                                 <td class="px-3 py-2 font-bold text-slate-800">${escapeHtml(asset.label)}</td>
                                 <td class="px-3 py-2">${year}</td>
@@ -6230,7 +6306,7 @@
                 const body = document.getElementById('aggregatePositionsTableBody');
                 if (!body) return;
                 if (!rows.length) {
-                    body.innerHTML = '<tr><td colspan="16" class="px-3 py-6 text-center text-slate-400">Sube posiciones y ejecuta el analisis agregado.</td></tr>';
+                    body.innerHTML = '<tr><td colspan="17" class="px-3 py-6 text-center text-slate-400">Sube posiciones y ejecuta el analisis agregado.</td></tr>';
                     return;
                 }
                 const groups = new Map();
@@ -6246,7 +6322,7 @@
                     const weight = items.reduce((acc, x) => acc + (x.result.position?.weight || 0), 0);
                     const weak = items.filter(x => Number.isFinite(x.rec?.score) && x.rec.score < 2).length;
                     const changed = items.filter(x => aggregateHasAppliedChange(x.result)).length;
-                    const header = `<tr class="bg-slate-50"><td colspan="16" class="px-3 py-2">
+                    const header = `<tr class="bg-slate-50"><td colspan="17" class="px-3 py-2">
                         <button onclick="toggleAggregateBucket('${slug}')" class="font-black text-slate-800 hover:text-blue-700">
                             <i class="fa-solid fa-chevron-down mr-2"></i>${escapeHtml(group.bucket)}
                         </button>
@@ -6286,6 +6362,7 @@
                     ${quartileCell(rec?.dd1, rec, 'dd1', true)}
                     ${quartileCell(rec?.dd3, rec, 'dd3', true)}
                     ${quartileCell(rec?.dd5, rec, 'dd5', true)}
+                    <td class="px-3 py-2 text-center" style="min-width:145px">${aggregateAnnualAlphaHtml(pos.isin)}</td>
                     <td class="px-3 py-2 min-w-[360px]">${aggregateRecommendationHtml(result, idx)}</td>
                     <td class="px-3 py-2 min-w-[190px]">${aggregateMatchTraceHtml(result)}</td>
                 </tr>`;
@@ -8050,67 +8127,50 @@
                         ${reportQuartileTd(rec?.risk3, rec, 'risk3', true)}
                         ${reportQuartileTd(rec?.dd1, rec, 'dd1', true)}
                         ${reportQuartileTd(rec?.dd3, rec, 'dd3', true)}
+                        <td class="num">${aggregateAnnualAlphaHtml(pos.isin)}</td>
                     </tr>`;
                 }).join('');
                 return `<section class="block">
                     <h2>Posición agregada por ISIN</h2>
                     <table class="wide-report-table scoring-report-table">
-                        ${reportColgroup([6, 10, 23, 9, 6, 18, 4.7, 4.7, 4.7, 4.7, 4.6, 4.6])}
-                        <thead><tr><th>Bloque</th><th>ISIN</th><th>Fondo</th><th>Importe</th><th>Peso</th><th>Cat.</th><th>Score</th><th>TER</th><th>Ret 1Y</th><th>Risk 3Y</th><th>MD 1Y</th><th>MD 3Y</th></tr></thead>
+                        ${reportColgroup([5, 10, 19, 8, 5, 12, 4.5, 4.5, 4.5, 4.5, 4.5, 4.5, 14])}
+                        <thead><tr><th>Bloque</th><th>ISIN</th><th>Fondo</th><th>Importe</th><th>Peso</th><th>Cat.</th><th>Score</th><th>TER</th><th>Ret 1Y</th><th>Risk 3Y</th><th>MD 1Y</th><th>MD 3Y</th><th>Años con alfa &gt; 0</th></tr></thead>
                         <tbody>${rows}</tbody>
                     </table>
-                    <p class="method-note"><b>Metodología:</b> cada fila representa un ISIN único agregado desde el Excel de posiciones. Las sustituciones/proxies seleccionados se muestran como cambio aplicado y afectan al score/TER ponderado.</p>
+                    <p class="method-note"><b>Metodología:</b> cada fila representa un ISIN único agregado desde el Excel de posiciones. Las sustituciones/proxies seleccionados se muestran como cambio aplicado y afectan al score/TER ponderado. La consistencia usa el histórico completo del ISIN en Posis frente a su benchmark, entre cierres comunes de diciembre consecutivos. Se excluyen años incompletos.</p>
                 </section>`;
             }
 
             function buildManagerProposedChangesSection(summary) {
-                const candidates = [...summary.changed, ...summary.weak, ...summary.noScore, ...aggregateScoringResults.filter(r=>r.included!==false&&(r.reviewDecision==='keep'||Number.isFinite(r.manualTer)))]
-                    .filter((item, idx, arr) => arr.indexOf(item) === idx);
-                if (!candidates.length) {
-                    return `<section class="block"><h2>Cambios propuestos</h2><p class="analysis-note"><b>Descripción:</b> No hay cambios aplicados ni fondos deficientes/sin score pendientes de revisión.</p></section>`;
-                }
-                const rows = candidates.map(result => {
-                    const pos = result.position || {};
-                    const rec = aggregateEffectiveRecord(result);
-                    const recs = aggregateRecommendationsForResult(result);
-                    const approved = recs.approved.slice(0, 5).map(reportRecommendationLabel).join('<br>') || '-';
-                    const universe = recs.universe.slice(0, 5).map(reportRecommendationLabel).join('<br>') || '-';
-                    return `<tr>
-                        <td>${escapeHtml(pos.isin || '-')}</td>
-                        <td>${escapeHtml(pos.name || rec?.name || '-')}</td>
-                        <td>${escapeHtml(rec?.category || '-')}</td>
-                        <td class="num">${QualityCore.withTechnical(rec?.score)}</td>
-                        <td>${reportAggregateChangeHtml(result)}</td>
-                        <td>${approved}</td>
-                        <td>${universe}</td>
-                    </tr>`;
-                }).join('');
+                if (!summary.changed.length) return '';
+                const card = (label, isin, fund, name, background) => `<td style="background-color:${background};padding:10px">
+                    <small>${label} · ${escapeHtml(isin)}</small><br><strong>${escapeHtml(name || fund?.name || isin)}</strong><br>
+                    ${QualityCore.withTechnical(fund?.score,true)} · TER ${fmtPercentPoint(fund?.ter)}
+                    ${fund?.originSource?.proxyIsin?`<br><small>Métricas de la clase de referencia ${escapeHtml(fund.originSource.proxyIsin)}</small>`:''}
+                </td>`;
+                const changes = summary.changed.map(result => ({
+                    position: result.position, origin: aggregateStaticRecord(result), target: aggregateEffectiveRecord(result),
+                    note: result.reviewNote
+                }));
+                const cards = changes.map(({position, origin, target, note}) => `<div class="report-keep-together">
+                    <table data-pdf-widths='[47,6,47]'><tbody><tr>
+                    ${card('Fondo actual',position.isin,origin,position.name,'#eef2f6')}
+                    <td style="text-align:center;vertical-align:middle;color:#235983"><strong>→</strong></td>
+                    ${card('Fondo destino',target.isin,target,target.name,'#e1edf7')}
+                    </tr></tbody></table>
+                    ${note?`<p class="method-note">${escapeHtml(note)}</p>`:''}
+                </div>`).join('');
+                const rows = changes.map(({position, origin, target, note}) => `<tr>
+                    <td>${escapeHtml(position.isin)}<br>${escapeHtml(position.name || origin?.name || '—')}</td>
+                    <td>${escapeHtml(target.isin)}<br>${escapeHtml(target.name || '—')}</td>
+                    <td>${fmtPercentPoint(origin?.ter)}</td><td>${fmtPercentPoint(target.ter)}</td>
+                    <td>${escapeHtml(note || '—')}</td>
+                </tr>`).join('');
                 return `<section class="block">
-                    <h2>Cambios propuestos</h2>
-                    <p class="indented">Se resumen los cambios ya aplicados en la herramienta y las mejores alternativas disponibles para fondos deficientes o sin score.</p>
-                    <table><thead><tr><th>ISIN</th><th>Fondo</th><th>Categoría</th><th>Score efectivo</th><th>Estado</th><th>Aprobados/cartera</th><th>Universo invertible</th></tr></thead><tbody>${rows}</tbody></table>
-                    <p class="method-note"><b>Metodología:</b> las recomendaciones se filtran por categoría efectiva y se ordenan por mejor score y menor TER. No modifican la cartera salvo que el usuario las seleccione explícitamente en pantalla.</p>
+                    <h2>Cambios aplicados en la propuesta</h2>${cards}
+                    <h3>Detalle de las sustituciones</h3>
+                    <table><thead><tr><th>Origen</th><th>Destino</th><th>TER origen</th><th>TER destino</th><th>Motivo</th></tr></thead><tbody>${rows}</tbody></table>
                 </section>`;
-            }
-
-            function reportRecommendationLabel(item) {
-                const approved = item?.approved || {};
-                const record = item?.universe || item?.record || item || {};
-                const isin = record.isin || approved.isin || '-';
-                const name = record.name || approved.name || record.fundName || approved.fundName || '-';
-                const score = fmtScore(record.score);
-                const ter = Number.isFinite(record.ter) ? `${record.ter.toFixed(2)}%` : '-';
-                const source = item?.source ? ` · ${item.source}` : '';
-                return `${escapeHtml(isin)} - ${escapeHtml(name)} (${score}, TER ${ter}${escapeHtml(source)})`;
-            }
-
-            function reportAggregateChangeHtml(result) {
-                const manual=(Number.isFinite(result.manualTer)?`<br>TER manual: ${result.manualTer.toFixed(2)}%`:'')+aggregateOriginNote(result)+reportAggregateOriginMetrics(result);
-                if(result.reviewDecision==='keep')return '<span class="badge">Sin cambio</span>'+manual;
-                if (!aggregateHasAppliedChange(result)) return '<span class="badge warn-badge">Pendiente</span>'+manual;
-                const original = aggregateStaticRecord(result) || result.position || {};
-                const current = result.currentRecord || {};
-                return `<span class="badge good-badge">Cambio aplicado</span><br>${escapeHtml(original.isin || '-')} → ${escapeHtml(current.isin || '-')}<br>${escapeHtml(current.name || '-')}${manual}`;
             }
 
             function reportAggregateOriginMetrics(result) {
@@ -8218,16 +8278,8 @@
                         const alpha = ret.asset - ret.bench;
                         periodRows.push(`<tr><td>${escapeHtml(asset.label)}</td><td>${h.label}</td><td class="num ${ret.asset >= 0 ? 'good' : 'bad'}">${fmtPct(ret.asset)}</td><td class="num ${ret.bench >= 0 ? 'good' : 'bad'}">${fmtPct(ret.bench)}</td><td class="num ${alpha >= 0 ? 'good' : 'bad'}">${fmtPct(alpha)}</td></tr>`);
                     });
-                    const yearly = new Map();
-                    aligned.forEach(r => {
-                        const y = r.date.getUTCFullYear();
-                        if (!yearly.has(y)) yearly.set(y, []);
-                        yearly.get(y).push(r);
-                    });
-                    [...yearly.entries()].sort((a, b) => b[0] - a[0]).forEach(([year, yrRows]) => {
-                        const ret = periodReturnFromRows(yrRows, null);
-                        if (!ret || yrRows.length < 2) return;
-                        const alpha = ret.asset - ret.bench;
+                    closedYearComparison(aligned).forEach(({year, asset:assetReturn, bench:benchReturn, alpha}) => {
+                        const ret = {asset:assetReturn, bench:benchReturn};
                         annualRows.push(`<tr><td>${escapeHtml(asset.label)}</td><td>${year}</td><td class="num ${ret.asset >= 0 ? 'good' : 'bad'}">${fmtPct(ret.asset)}</td><td class="num ${ret.bench >= 0 ? 'good' : 'bad'}">${fmtPct(ret.bench)}</td><td class="num ${alpha >= 0 ? 'good' : 'bad'}">${fmtPct(alpha)}</td></tr>`);
                     });
                 });
@@ -8274,14 +8326,16 @@
                     const [key, bench] = entries[i];
                     const category = String(benchCategoryMeta(key,aggregateMaster)?.assetClass || '').trim();
                     const { assets } = massiveComparisonAssetsForBench(key);
-                    if (!assets.length) continue;
+                    const rankingAssets = annualAlphaRankingAssets(category);
+                    if (!rankingAssets.length) continue;
                     setManagerReportProgress(64 + Math.round((i / Math.max(1, entries.length)) * 20), `Capturando comparador ${category}...`);
-                    const img = document.getElementById('reportIncludeCharts')?.checked!==false ? await captureMassiveComparisonImage(assets, bench, category) : '';
+                    const img = assets.length && document.getElementById('reportIncludeCharts')?.checked!==false ? await captureMassiveComparisonImage(assets, bench, category) : '';
                     sections.push(`<section class="block">
                         <h2>Comparador masivo: ${escapeHtml(category)}</h2>
                         <p class="indented">Compara todos los fondos/activos de la categoría frente a su benchmark de referencia, normalizados en base 100.</p>
                         ${img ? `<figure><figcaption>${escapeHtml(category)} vs ${escapeHtml(bench.label)}</figcaption><img src="${img}" alt="${escapeHtml(category)}"></figure>` : '<p class="indented">Sin gráfica disponible por falta de fechas comunes suficientes.</p>'}
-                        ${buildMassiveComparisonTablesHtml(assets, bench)}
+                        ${annualAlphaRankingHtml(rankingAssets, bench, category)}
+                        ${assets.length?buildMassiveComparisonTablesHtml(assets, bench):''}
                         <p class="method-note"><b>Metodología:</b> los activos se asignan a la categoría por la hoja weights/prices y el benchmark por bench categ. El alfa es rentabilidad del activo menos rentabilidad del benchmark en el mismo periodo.</p>
                     </section>`);
                 }
