@@ -49,6 +49,32 @@ const {chromium}=require('playwright');
   const after=await bounds();
   assert.deepEqual(after.slice(0,3),before.slice(0,3));
   assert.ok(after[4]<before[4]);
+  await page.evaluate(async()=>{
+   const [original,proxy,target]=['ES0000000001','ES0000000002','ES0000000003'];
+   const records=[{isin:original,name:'Fondo A',ter:1,category:'RF'},{isin:proxy,name:'Clase B',ret3:2,ter:.7,category:'RF'},{isin:target,name:'Fondo C',category:'RF'}];
+   fundUniverseState={records,isinIndex:new Map(records.map(row=>[row.isin,row]))};
+   const position=aggregatePositionsState.aggregated.find(row=>row.isin===original);
+   aggregateScoringResults=[createAggregateResultState(position,{record:records[0]},null)];
+   setAggregateOrigin(0,proxy);
+   editAggregateOriginMetrics(0);
+  });
+  await page.locator('.initial-origin-dialog input[name=ter]').fill('0.4');
+  await page.locator('.initial-origin-dialog button[type=submit]').click();
+  await page.evaluate(()=>{
+   applyAggregateRecord(0,'ES0000000003');
+   aggregateScoringResults[0].reviewNote='Menor coste';
+   renderAggregateScoringResults();
+  });
+  await page.click('#aggregateReviewSave');
+  await page.waitForFunction(()=>document.querySelector('#aggregateReviewStatus').textContent.includes('Guardado completado'));
+  assert.deepEqual(await page.evaluate(async()=>{
+   const book=XLSX.read(await copy.arrayBuffer()),row=sheetRows(book,'Revisión de fondos')[0];
+   fundUniverseState.isinIndex.get('ES0000000002').ret3=7;
+   AggregateWorkbook.activate(book,copy.name);
+   const item=aggregateScoringResults[0];
+   return [row.isin,row['ter (%) del origen'],row['retorno 3a (%) del origen'],book.Sheets.prices.B2.v,
+    item.originOverride.ret3,item.originOverride.ter,item.currentRecord.isin,AggregateModelTransfer.changes()[0].rationale];
+  }),['ES0000000001',.4,null,100,7,.4,'ES0000000003','Menor coste']);
   assert.deepEqual(errors,[]);
   console.log('Aggregate workbook, benchmark isolation and pinned columns OK');
  }finally{await browser.close();}

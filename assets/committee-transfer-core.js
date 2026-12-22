@@ -3,8 +3,8 @@
  const key=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase().replace(/\s+/g,' ');
  const isin=value=>String(value||'').trim().toUpperCase();
  function plan(scopes,changes,records,selected,applied=[]){
-  const wanted=new Set(selected),byOrigin=new Map(),issues=[],patches=[];
-  for(const change of changes){const from=isin(change.from),to=isin(change.to);if(!from||!to||from===to||change.referenceOnly)continue;if(!byOrigin.has(from))byOrigin.set(from,new Set());byOrigin.get(from).add(to);}
+  const wanted=new Set(selected),byOrigin=new Map(),rationales=new Map(),issues=[],patches=[];
+  for(const change of changes){const from=isin(change.from),to=isin(change.to);if(!from||!to||from===to||change.referenceOnly)continue;if(!byOrigin.has(from))byOrigin.set(from,new Set());byOrigin.get(from).add(to);if(change.rationale)rationales.set(from,change.rationale);}
   const categories=[...byOrigin].flatMap(([,targets])=>[...targets].map(to=>[to,records.get(to)?.category||'']));
   const signature=JSON.stringify({scopes:scopes.map(scope=>({mode:scope.mode,models:scope.models})),changes,selected:[...wanted].sort(),categories,applied});
   for(const scope of scopes)scope.models.forEach((model,modelIndex)=>{
@@ -23,10 +23,30 @@
      else if(!Number.isFinite(row.portfolioWeight)||row.portfolioWeight<0||row.portfolioWeight>100)reason='El peso de cartera del bloque no es válido; corrígelo en GDC/GICI.';
      else if(!base.every(position=>Number.isFinite(position.share)&&position.share>=0)||Math.abs(base.reduce((sum,p)=>sum+p.share,0)-100)>.01)reason='Los pesos internos del bloque no suman 100 %; corrígelos en GDC/GICI.';
      if(reason){issues.push({...context,from,to,reason});continue;}
-     replacements.set(from,to);const previous=transitions.find(t=>t.from===from);if(previous){previous.share+=item.share;previous.portfolioShare+=row.portfolioWeight*item.share/100;}else transitions.push({from,to,share:item.share,portfolioShare:row.portfolioWeight*item.share/100});
+     replacements.set(from,to);const previous=transitions.find(t=>t.from===from);if(previous){previous.share+=item.share;previous.portfolioShare+=row.portfolioWeight*item.share/100;}else transitions.push({from,to,share:item.share,portfolioShare:row.portfolioWeight*item.share/100,...(rationales.has(from)?{rationale:rationales.get(from)}:{})});
     }
     if(!transitions.length)return;
-    const merged=new Map();for(const item of base){const to=replacements.get(isin(item.isin))||isin(item.isin),previous=merged.get(to);if(previous)previous.share+=item.share;else merged.set(to,{...item,isin:to});}
+    const merged=new Map();
+    for(const item of base){
+     const original=isin(item.isin),to=replacements.get(original)||original;
+     const previous=merged.get(to);
+     if(previous){
+      previous.share+=item.share;
+      if(original===to&&item.rationale)previous.rationale=item.rationale;
+     }else{
+      const position={...item,isin:to};
+      if(original!==to)delete position.rationale;
+      merged.set(to,position);
+     }
+    }
+    for(const transition of transitions){
+     const target=merged.get(transition.to);
+     if(transition.rationale){
+      const note='Revisión de '+transition.from+': '+transition.rationale;
+      const lines=(target.rationale||'').split('\n').filter(Boolean);
+      if(!lines.includes(note))target.rationale=[...lines,note].join('\n');
+     }
+    }
     patches.push({...context,modelIndex,rowIndex,transitions,positions:[...merged.values()]});
    });
    for(const [from,targets] of byOrigin)if(!seen.has(from))issues.push({mode:scope.mode,profile:model.name,category:'—',from,to:[...targets].join(', '),reason:model.rows.some(row=>(row.currentPositions||[]).some(p=>isin(p.isin)===from))?'La propuesta ya es distinta del origen; se conserva la selección del gestor.':'El ISIN no está en las posiciones del modelo; no se añade automáticamente.'});

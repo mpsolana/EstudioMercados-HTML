@@ -66,6 +66,7 @@
     <script defer src="assets/bloomberg-positions.js"></script>
     <script defer src="assets/vendor/local/fflate.min.js"></script>
     <script defer src="assets/workbook-source-patch.js"></script>
+    <script defer src="assets/aggregate-review.js"></script>
     <script defer src="assets/aggregate-workbook.js"></script>
     <script defer src="assets/shared-data.js"></script>
     <link rel="stylesheet" href="assets/shared-data.css">
@@ -5798,7 +5799,7 @@
             }
 
             function createAggregateResultState(position, universeMatch, approvedMatch) {
-                return {
+                return AggregateReview.apply({
                     position,
                     universeMatch,
                     approvedMatch,
@@ -5809,7 +5810,7 @@
                     manualBucket: '',
                     manualScore: NaN,
                     included: true
-                };
+                });
             }
 
             function aggregateEffectiveRecord(result) {
@@ -5849,7 +5850,7 @@
             function aggregateOriginNote(result) {
                 const origin=result?.originOverride;
                 const source=origin?.originSource;
-                return origin?`<div class="text-xs text-slate-600">${source?.mode==='proxy'?`Referencia de datos: ${escapeHtml(source.proxyName)} · ${escapeHtml(source.proxyIsin)}. Métricas aproximadas de otra clase; comprobar equivalencia, divisa, cobertura y costes.`:`Origen de datos seleccionado: ${escapeHtml(origin.name)} · ${escapeHtml(origin.isin)}.`} Posición conservada: ${escapeHtml(result.position.isin)}.${origin.manualOverrides?' Métricas de origen ajustadas manualmente.':''} No representa una operación.</div>`:'';
+                return origin?`<div class="text-xs text-slate-600">${source?.mode==='proxy'?`Referencia de datos: ${escapeHtml(source.proxyName)} · ${escapeHtml(source.proxyIsin)}. ${source.missing?'Clase sin ficha en el universo actual.':'Métricas aproximadas de otra clase; comprobar equivalencia, divisa, cobertura y costes.'}`:`Origen de datos seleccionado: ${escapeHtml(origin.name)} · ${escapeHtml(origin.isin)}.`} Posición conservada: ${escapeHtml(result.position.isin)}.${origin.manualOverrides?' Métricas de origen ajustadas manualmente.':''} No representa una operación.</div>`:'';
             }
 
             function aggregateReferenceRecord(result,record) {
@@ -5861,6 +5862,11 @@
                 const result=findAggregateResult(index);
                 if(!result||!aggregateHasAppliedChange(result))return;
                 const origin=aggregateReferenceRecord(result,aggregateEffectiveRecord(result));
+                const overrides={...(origin.manualOverrides||{})};
+                for(const [key,value] of [['ter',result.manualTer],['score',result.manualScore]]){
+                    if(Number.isFinite(value))overrides[key]=value;
+                }
+                if(Object.keys(overrides).length)origin.manualOverrides=overrides;
                 result.originOverride=origin;result.currentRecord=origin;
                 result.selectedRecommendation='';result.reviewDecision='keep';
                 result.manualCategory=origin.category||'';result.manualTer=NaN;result.manualScore=NaN;
@@ -5870,16 +5876,29 @@
             function editAggregateOriginMetrics(index) {
                 const result=findAggregateResult(index);if(!result)return;
                 const base=aggregateStaticRecord(result)||result.position||{};
-                const fields=[['score','Score técnico'],['ter','TER (%)'],['ret1','Retorno 1A (%)'],['ret3','Retorno 3A (%)'],['ret5','Retorno 5A (%)'],['risk1','Riesgo 1A (%)'],['risk3','Riesgo 3A (%)'],['risk5','Riesgo 5A (%)'],['dd1','Caída máxima 1A (%)'],['dd3','Caída máxima 3A (%)'],['dd5','Caída máxima 5A (%)']];
+                const fields=AggregateReview.metrics;
                 const dialog=document.createElement('dialog');dialog.className='initial-origin-dialog';
-                dialog.innerHTML=`<form><div class="initial-origin-heading"><h3>Métricas del origen · ${escapeHtml(result.position.isin)}</h3><button type="button" aria-label="Cerrar" onclick="this.closest('dialog').close()">&times;</button></div><p class="text-sm text-slate-600">Los datos declarados sustituyen las métricas del origen en el análisis y el informe; la posición importada conserva su ISIN y su peso.</p><section class="initial-metric-grid">${fields.map(([key,label])=>`<label>${label}<input name="${key}" type="number" step="any" ${key==='score'?'min="0" max="4"':key==='ter'?'min="0" max="99.99"':key.startsWith('risk')?'min="0"':''} value="${Number.isFinite(base[key])?base[key]:''}"></label>`).join('')}</section><div class="workspace-tools"><button type="submit">Aplicar métricas</button><button type="button" onclick="this.closest('dialog').close()">Cancelar</button></div></form>`;
+                dialog.innerHTML=`<form><div class="initial-origin-heading"><h3>Métricas del origen · ${escapeHtml(result.position.isin)}</h3><button type="button" aria-label="Cerrar" onclick="this.closest('dialog').close()">&times;</button></div><p class="text-sm text-slate-600">Los datos declarados sustituyen las métricas del origen en el análisis y el informe; la posición importada conserva su ISIN y su peso.</p><section class="initial-metric-grid">${fields.map(([key,label])=>`<label>${label}<input name="${key}" type="number" step="any" ${key==='score'?'min="0" max="4"':key==='ter'?'min="0" max="99.99"':key.startsWith('risk')?'min="0"':''} value="${Number.isFinite(base[key])?base[key]:''}"></label>`).join('')}</section><div class="workspace-tools"><button type="submit">Aplicar métricas</button>${base.manualOverrides?'<button type="button" data-reset-origin-metrics>Volver a las métricas de la fuente</button>':''}<button type="button" onclick="this.closest('dialog').close()">Cancelar</button></div></form>`;
                 document.body.append(dialog);dialog.addEventListener('close',()=>dialog.remove(),{once:true});
                 dialog.querySelector('form').addEventListener('submit',event=>{
                     event.preventDefault();if(!event.currentTarget.reportValidity())return;
                     const record={...base,isin:base.isin||result.position.isin,name:base.name||result.position.name,manualBase:base.manualBase||{...base},manualOverrides:{...(base.manualOverrides||{})}};
-                    for(const [key] of fields){const input=event.currentTarget.elements.namedItem(key);const value=input.value===''?NaN:input.valueAsNumber;record[key]=value;record.manualOverrides[key]=Number.isFinite(value)?value:null;}
+                    for(const [key] of fields){const input=event.currentTarget.elements.namedItem(key);const value=input.value===''?NaN:input.valueAsNumber;if(!Object.is(value,Number.isFinite(base[key])?base[key]:NaN)){record[key]=value;record.manualOverrides[key]=Number.isFinite(value)?value:null;}}
+                    if(!Object.keys(record.manualOverrides).length){dialog.close();return;}
                     const changed=aggregateHasAppliedChange(result);result.originOverride=record;
                     if(!changed){result.currentRecord=record;result.manualCategory=record.category||'';result.manualScore=NaN;result.manualTer=NaN;}
+                    aggregateRecommendationCache.clear();invalidatePortfolioReports();dialog.close();renderAggregateScoringResults();
+                });
+                dialog.querySelector('[data-reset-origin-metrics]')?.addEventListener('click',()=>{
+                    const changed=aggregateHasAppliedChange(result),source=base.originSource;
+                    const proxy=source?.proxyIsin&&fundUniverseState?.isinIndex?.get(source.proxyIsin);
+                    result.originOverride=source?.proxyIsin
+                        ? {...(proxy?aggregateReferenceRecord(result,proxy):result.originalRecord||{isin:result.position.isin,name:result.position.name}),originSource:{...source,missing:!proxy}}
+                        : null;
+                    if(!changed){
+                        result.currentRecord=aggregateStaticRecord(result);
+                        result.manualCategory=result.currentRecord?.category||result.approvedMatch?.record?.categoryName||'';
+                    }
                     aggregateRecommendationCache.clear();invalidatePortfolioReports();dialog.close();renderAggregateScoringResults();
                 });
                 dialog.showModal();
@@ -6141,6 +6160,7 @@
                 renderSantaluciaFundsTable(sourceRows);
                 ProposalCharts.schedule('aggregate');
                 AggregatePeerTable.render();
+                AggregateReview.capture();
             }
 
             function renderAggregateKpis(rows) {
@@ -6254,7 +6274,7 @@
                 return `<tr class="${weakCls}" data-aggregate-bucket="${escapeHtml(bucketSlug || '')}">
                     <td class="px-3 py-2 font-bold min-w-[120px]">${aggregateBucketEditorHtml(result, idx)}</td>
                     <td class="px-3 py-2 font-mono">${escapeHtml(pos.isin || '-')}</td>
-                    <td class="px-3 py-2 min-w-[260px]"><div class="font-bold text-slate-800">${escapeHtml(pos.name || rec?.name || '-')} ${approvedFundBadge(rec)}</div><div class="text-[11px] text-slate-400">${escapeHtml(pos.assetType || '')}</div>${aggregateOriginNote(result)}${renderCompactFundCombobox(fundUniverseState?.records||[],isin=>`setAggregateOrigin(${idx},'${isin}')`,'Buscar origen: ISIN o nombre',{id:`aggregate-origin-${idx}`,buttonText:'Cambiar clase de origen'})}<button type="button" class="initial-origin-button" onclick="editAggregateOriginMetrics(${idx})">Editar métricas origen</button>${result.originOverride?`<button type="button" class="initial-origin-button" onclick="clearAggregateOrigin(${idx})">Restaurar origen importado</button>`:''}${aggregateChangeBadge(result)}</td>
+                    <td class="px-3 py-2 min-w-[260px]"><div class="font-bold text-slate-800">${escapeHtml(pos.name || rec?.name || '-')} ${approvedFundBadge(rec)}</div><div class="text-[11px] text-slate-400">${escapeHtml(pos.assetType || '')}</div>${aggregateOriginNote(result)}${renderCompactFundCombobox(fundUniverseState?.records||[],isin=>`setAggregateOrigin(${idx},'${isin}')`,'Buscar origen: ISIN o nombre',{id:`aggregate-origin-${idx}`,buttonText:'Cambiar clase de origen'})}<button type="button" class="initial-origin-button" onclick="editAggregateOriginMetrics(${idx})">Editar métricas origen</button><button type="button" class="initial-origin-button" onclick="AggregateReview.editNote(${idx})">${result.reviewNote?'Editar motivo / nota':'Añadir motivo / nota'}</button>${result.reviewNote?'<small class="block">'+escapeHtml(result.reviewNote)+'</small>':''}${result.selectedRecommendation&&!aggregateHasAppliedChange(result)?'<small class="block">Propuesta guardada sin ficha en el universo: '+escapeHtml(result.selectedRecommendation)+'</small>':''}${result.originOverride?`<button type="button" class="initial-origin-button" onclick="clearAggregateOrigin(${idx})">Restaurar origen importado</button>`:''}${aggregateChangeBadge(result)}</td>
                     <td class="px-3 py-2 text-right">${(pos.clientCount || 0).toLocaleString('es-ES')} / ${(pos.rows || 0).toLocaleString('es-ES')}</td>
                     <td class="px-3 py-2 text-right">${aggregatePositionsState.hasAmounts ? formatEur(pos.amount || 0) : '-'}</td>
                     <td class="px-3 py-2 text-right font-bold">${Number.isFinite(pos.weight) ? pos.weight.toFixed(2) + '%' : '-'}${includeEditor}</td>

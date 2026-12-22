@@ -37,3 +37,13 @@ test('out-of-benchmark GICI blocks accept their own asset type, and repeated ori
  assert.equal(Transfer.plan(scopes,[{from:'A',to:'D'}],records,['GICI:0']).patches.length,0);
  row.portfolioWeight=NaN;assert.equal(Transfer.plan(scopes,[{from:'A',to:'B'}],records,['GICI:0']).patches.length,0);
 });
+
+test('committee rationale follows the proposed fund and preserves existing destination rationale',()=>{
+ const scopes=fixture(),row=scopes[0].models[0].rows[0];
+ row.currentPositions[0].rationale='Motivo del origen';
+ row.currentPositions[1].rationale='Racional previo del destino';
+ const changes=[{from:'A',to:'C',rationale:'Menor coste'}],selected=['GDC:0'];
+ const plan=Transfer.plan(scopes,changes,records,selected);
+ Transfer.apply(scopes,plan,changes,records,selected);
+ assert.equal(row.proposedPositions[0].rationale,'Racional previo del destino\nRevisión de A: Menor coste');
+});

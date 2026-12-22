@@ -20,6 +20,7 @@ const AggregateWorkbook=(()=>{
  }
  function activate(book,name){
   aggregateMaster=read(book,name);
+  AggregateReview.activate(book,name);
   refreshStatus();
   populateFundComparisonControls();
   invalidatePortfolioReports();

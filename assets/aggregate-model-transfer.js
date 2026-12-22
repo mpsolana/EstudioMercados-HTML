@@ -1,7 +1,7 @@
 const AggregateModelTransfer=(()=>{
  let dialog,preview,sourceFile,reviewedChanges;
  const esc=value=>escapeHtml(String(value??''));
- function changes(){return aggregateScoringResults.filter(row=>row.included!==false&&row.reviewDecision==='replace'&&aggregateHasAppliedChange(row)).map(row=>({from:row.position?.isin||aggregateStaticRecord(row)?.isin,to:aggregateEffectiveRecord(row)?.isin})).filter(row=>row.from&&row.to&&row.from!==row.to);}
+ function changes(){return aggregateScoringResults.filter(row=>row.included!==false&&row.reviewDecision==='replace'&&aggregateHasAppliedChange(row)).map(row=>({from:row.position?.isin||aggregateStaticRecord(row)?.isin,to:aggregateEffectiveRecord(row)?.isin,rationale:row.reviewNote||''})).filter(row=>row.from&&row.to&&row.from!==row.to);}
  function selected(){return [...dialog.querySelectorAll('[data-transfer-profile]:checked')].map(input=>input.value);}
  function review(){
   try{
@@ -9,7 +9,7 @@ const AggregateModelTransfer=(()=>{
    preview=GdcModel.previewAggregateTransfer(reviewedChanges,selected());
    const patches=preview.patches,issues=preview.issues,count=patches.reduce((sum,p)=>sum+p.transitions.length,0);
    dialog.querySelector('[data-transfer-summary]').textContent=`Comité ${GdcModel.state.committeeDate} · ${reviewedChanges.length} sustituciones revisadas · ${count} aplicaciones compatibles · ${patches.length} bloques afectados. Las referencias de datos, fondos excluidos y decisiones de mantener no se transfieren. El registro evita repetir decisiones del mismo archivo y fecha de comité.`;
-   dialog.querySelector('[data-transfer-preview]').innerHTML=`<table><thead><tr><th>Destino</th><th>Perfil</th><th>Bloque</th><th>Sustitución</th><th>Peso en cartera</th></tr></thead><tbody>${patches.flatMap(p=>p.transitions.map(t=>`<tr><td>${esc(p.mode)}</td><td>${esc(p.profile)}</td><td>${esc(p.category)}</td><td>${esc(t.from)} → <b>${esc(t.to)}</b><br><small>${esc(fundUniverseState?.isinIndex.get(t.to)?.name||'')}</small></td><td>${Number(t.portfolioShare).toLocaleString('es-ES',{maximumFractionDigits:4})} %</td></tr>`)).join('')||'<tr><td colspan="5">No hay sustituciones compatibles pendientes en la selección.</td></tr>'}</tbody></table>`;
+   dialog.querySelector('[data-transfer-preview]').innerHTML=`<table><thead><tr><th>Destino</th><th>Perfil</th><th>Bloque</th><th>Sustitución</th><th>Peso en cartera</th></tr></thead><tbody>${patches.flatMap(p=>p.transitions.map(t=>`<tr><td>${esc(p.mode)}</td><td>${esc(p.profile)}</td><td>${esc(p.category)}</td><td>${esc(t.from)} → <b>${esc(t.to)}</b><br><small>${esc(fundUniverseState?.isinIndex.get(t.to)?.name||'')}</small>${t.rationale?'<br><small>'+esc(t.rationale)+'</small>':''}</td><td>${Number(t.portfolioShare).toLocaleString('es-ES',{maximumFractionDigits:4})} %</td></tr>`)).join('')||'<tr><td colspan="5">No hay sustituciones compatibles pendientes en la selección.</td></tr>'}</tbody></table>`;
    dialog.querySelector('[data-transfer-issues]').innerHTML=issues.map(item=>`<li><b>${esc(item.mode)} · ${esc(item.profile)}</b> · ${esc(item.from)} → ${esc(item.to)}: ${esc(item.reason)}</li>`).join('');
    dialog.querySelector('[data-transfer-apply]').disabled=!count;
    dialog.querySelector('[data-transfer-error]').textContent='';
