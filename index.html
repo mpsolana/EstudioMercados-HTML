@@ -9246,9 +9246,20 @@
                             </div>
                         </div>
 
+                        <div class="bg-white p-4 rounded-xl border border-gray-200">
+                            <label class="inline-flex items-center gap-2 font-semibold text-slate-800">
+                                <input type="checkbox" id="seasonalityRangeToggle" onchange="refreshSeasonalityCharts()">
+                                Mostrar rango y porcentaje de éxito
+                            </label>
+                            <p id="seasonalityRangeNote" class="mt-2 text-sm text-slate-600" hidden>
+                                El punto indica la media y el segmento abarca del mínimo al máximo. Abajo se muestra el
+                                porcentaje de muestras con rentabilidad mayor que cero. Pasa el cursor para ver los valores y el número de muestras.
+                            </p>
+                        </div>
+
                         <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-200">
                             <h3 class="text-gray-800 font-bold mb-2 border-l-4 border-indigo-500 pl-3">Estacionalidad
-                                Semanal (Semana Actual en Negro)</h3>
+                                Semanal</h3>
                             <div id="weeklyChart" class="w-full h-[350px]"></div>
                         </div>
                         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -10035,7 +10046,7 @@
                     renderGeneralMetrics(generalData, ticker);
                     await FinancialVisuals.settled();
                     await PortfolioLoading.phase(85,'Completando gráficos secundarios…');
-                    renderSeasonalityCharts(seasonData, ticker);
+                    renderSeasonalityCharts(seasonData);
                     renderAnnualDistributionChart(annualDist, ticker);
                     renderAnnualHistWithYears(annualDist); // NEW REPLACEMENT
                     renderATHPriceChart(rawData, athData, ticker);
@@ -11584,29 +11595,39 @@
             }
 
             function calculateSeasonality(data, freq = currentDataFrequency) {
-                const effectiveFreq = freq || inferDataFrequency(data);
-                function rr(fn) {
-                    const grouped = new Map();
-                    data.forEach(d => {
-                        const key = fn(d.date);
-                        grouped.set(key, { k: key, date: d.date, price: d.price });
-                    });
-                    const points = Array.from(grouped.values()).sort((a, b) => a.date - b.date);
-                    const returns = [];
-                    for (let i = 1; i < points.length; i++) {
-                        if (points[i - 1].price) returns.push({ k: points[i].k, v: (points[i].price / points[i - 1].price) - 1 });
+                const frequency = freq || inferDataFrequency(data);
+                function samples(size, period) {
+                    const closes = new Map();
+                    for (const point of data) {
+                        if (!Number.isFinite(point.price) || point.price <= 0) continue;
+                        const [key, index] = period(point.date);
+                        if (!closes.has(key) || closes.get(key).date <= point.date) closes.set(key, { ...point, index });
                     }
-                    return returns;
+                    const points = [...closes.values()].sort((a,b) => a.date - b.date);
+                    const buckets = Array.from({length:size}, () => []);
+                    for (let i=1;i<points.length;i++) {
+                        const value = points[i].price / points[i-1].price - 1;
+                        if (Number.isFinite(value)) buckets[points[i].index]?.push(value);
+                    }
+                    return buckets.map(values => {
+                        if (!values.length) return null;
+                        const positive = values.filter(value => value > 0).length;
+                        return {mean:getMean(values), min:Math.min(...values), max:Math.max(...values),
+                            count:values.length, positive, rate:positive/values.length};
+                    });
                 }
-                let weekly = null;
-                if (effectiveFreq === 'D') {
-                    const wR = rr(d => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() + 4 - (x.getDay() || 7)); return `${x.getFullYear()}-W${Math.ceil((((x - new Date(x.getFullYear(), 0, 1)) / 86400000) + 1) / 7)}`; });
-                    const wA = new Array(54).fill(0).map(() => []); wR.forEach(i => { const w = parseInt(i.k.split('-W')[1]); if (w) wA[w].push(i.v) });
-                    weekly = wA.map(a => a.length ? getMean(a) : null);
-                }
-                const mR = rr(d => `${d.getFullYear()}-${d.getMonth()}`); const mA = new Array(12).fill(0).map(() => []); mR.forEach(i => mA[parseInt(i.k.split('-')[1])].push(i.v));
-                const qR = rr(d => `${d.getFullYear()}-${Math.floor(d.getMonth() / 3) + 1}`); const qA = new Array(5).fill(0).map(() => []); qR.forEach(i => qA[parseInt(i.k.split('-')[1])].push(i.v));
-                return { frequency: effectiveFreq, weekly, monthly: mA.map(a => a.length ? getMean(a) : 0), quarterly: qA.map(a => a.length ? getMean(a) : null) };
+                const weeks = frequency === 'D' ? samples(53, date => {
+                    const thursday = new Date(Date.UTC(date.getFullYear(),date.getMonth(),date.getDate()));
+                    thursday.setUTCDate(thursday.getUTCDate()+4-(thursday.getUTCDay()||7));
+                    const week = getWeekNumber(date);
+                    return [thursday.getUTCFullYear()+'-W'+week, week-1];
+                }) : null;
+                const months = samples(12, date => [date.getFullYear()+'-'+date.getMonth(), date.getMonth()]);
+                const quarters = samples(4, date => {
+                    const quarter=Math.floor(date.getMonth()/3);
+                    return [date.getFullYear()+'-'+quarter, quarter];
+                });
+                return {frequency,weeks,months,quarters};
             }
             function getWeekNumber(d) { d = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7)); var yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1)); return Math.ceil((((d - yearStart) / 86400000) + 1) / 7); }
             function renderUnavailableChartMessage(elementId, message) {
@@ -11614,16 +11635,58 @@
                 if (!el) return;
                 el.innerHTML = `<div class="h-full min-h-[220px] flex items-center justify-center rounded border border-slate-200 bg-slate-50 px-6 text-center text-sm text-slate-600">${message}</div>`;
             }
-            function renderSeasonalityCharts(d, t) {
-                const n = new Date(); const cm = n.getMonth(); const cq = Math.floor(cm / 3) + 1; const cw = getWeekNumber(n);
-                if (d.weekly) {
-                    const wColors = Array.from({ length: 53 }, (_, i) => (i + 1) === cw ? 'black' : '#3b82f6');
-                    FinancialVisuals.newPlot('weeklyChart', [{ x: Array.from({ length: 53 }, (_, i) => i + 1), y: d.weekly.slice(1), text: d.weekly.slice(1).map(v => fmtPct(v)), textposition: 'outside', type: 'bar', marker: { color: wColors } }], { margin: { t: 20, l: 50, r: 20, b: 40 } }, { responsive: true });
-                } else {
-                    renderUnavailableChartMessage('weeklyChart', `Estacionalidad semanal no disponible con frecuencia ${frequencyLabel(d.frequency).toLowerCase()}. Carga una serie diaria para analizar patrones por semana.`);
-                }
-                FinancialVisuals.newPlot('monthlyChart', [{ x: ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'], y: d.monthly, text: d.monthly.map(v => fmtPct(v)), textposition: 'auto', type: 'bar', marker: { color: d.monthly.map((_, i) => i === cm ? 'black' : '#3b82f6') } }], { margin: { t: 20, l: 50, r: 20, b: 40 } }, { responsive: true });
-                FinancialVisuals.newPlot('quarterlyChart', [{ x: ['Q1', 'Q2', 'Q3', 'Q4'], y: d.quarterly.slice(1), text: d.quarterly.slice(1).map(v => fmtPct(v)), textposition: 'auto', type: 'bar', marker: { color: [1, 2, 3, 4].map(i => i === cq ? 'black' : '#3b82f6') } }], { margin: { t: 20, l: 50, r: 20, b: 40 } }, { responsive: true });
+            let lastSeasonalityData = null;
+            function refreshSeasonalityCharts() {
+                if (lastSeasonalityData) renderSeasonalityCharts(lastSeasonalityData);
+            }
+
+            function renderSeasonalityRange(id, labels, stats, weekly) {
+                const periods = labels.map(String);
+                const ticks = weekly?periods.filter((_,index)=>index%4===0):periods;
+                const mean = stats.map(row=>row?.mean??null);
+                const counts = stats.map(row=>row&&[fmtPct(row.min),fmtPct(row.max),row.positive,row.count]);
+                const rate = stats.map(row=>row?.rate??null);
+                return FinancialVisuals.newPlot(id, [
+                    {x:periods,y:mean,type:'scatter',mode:'markers',name:'Media y rango',marker:{size:weekly?6:9},
+                        error_y:{type:'data',symmetric:false,visible:true,color:'#637e96',thickness:1.5,width:weekly?3:7,
+                            array:stats.map(row=>row?row.max-row.mean:0),arrayminus:stats.map(row=>row?row.mean-row.min:0)},
+                        customdata:counts,
+                        hovertemplate:'%{x}<br>Media: %{y:.2%}<br>Mínimo: %{customdata[0]}<br>Máximo: %{customdata[1]}<br>Muestras: %{customdata[3]}<extra></extra>'},
+                    {x:periods,y:rate,yaxis:'y2',type:'bar',name:'% de éxito',text:rate.map(value=>value===null?'':(value*100).toFixed(weekly?0:1)+'%'),
+                        textposition:'outside',textangle:weekly?-90:0,textfont:{size:weekly?9:11},
+                        customdata:counts,hovertemplate:'%{x}<br>Éxito: %{y:.2%}<br>Positivas: %{customdata[2]} de %{customdata[3]}<extra></extra>'}
+                ], {
+                    margin:{t:16,l:63,r:13,b:40},showlegend:false,
+                    xaxis:{anchor:'y2',type:'category',categoryorder:'array',categoryarray:periods,tickmode:'array',tickvals:ticks},
+                    yaxis:{domain:[.39,1],title:'Rentabilidad',tickformat:'.0%',automargin:true},
+                    yaxis2:{domain:[0,.29],title:'Éxito',tickformat:'.0%',range:[0,1.42],tickvals:[0,.5,1],automargin:true}
+                }, {responsive:true});
+            }
+
+            function renderSeasonalityCharts(data) {
+                lastSeasonalityData = data;
+                const detailed = document.getElementById('seasonalityRangeToggle')?.checked;
+                const note = document.getElementById('seasonalityRangeNote');
+                if (note) note.hidden = !detailed;
+                const chartSpecs = [
+                    {id:'weeklyChart',labels:Array.from({length:53},(_,i)=>i+1),stats:data.weeks},
+                    {id:'monthlyChart',labels:['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'],stats:data.months,empty:0},
+                    {id:'quarterlyChart',labels:['Q1','Q2','Q3','Q4'],stats:data.quarters}
+                ];
+                return Promise.all(chartSpecs.map(({id,labels,stats,empty=null}) => {
+                    const weekly = id === 'weeklyChart';
+                    const chart = document.getElementById(id);
+                    if (chart) chart.style.height = detailed?'410px':'350px';
+                    if (!stats) {
+                        if (chart?._fullLayout) Plotly.purge(chart);
+                        renderUnavailableChartMessage(id, `Estacionalidad semanal no disponible con frecuencia ${frequencyLabel(data.frequency).toLowerCase()}. Carga una serie diaria para analizar patrones por semana.`);
+                        return;
+                    }
+                    if (detailed) return renderSeasonalityRange(id,labels,stats,weekly);
+                    const y=stats.map(row=>row?.mean??empty);
+                    return FinancialVisuals.newPlot(id, [{x:labels,y,text:y.map(fmtPct),textposition:weekly?'outside':'auto',type:'bar'}],
+                        {margin:{t:20,l:50,r:20,b:40}}, {responsive:true});
+                }));
             }
 
             function calculateTechnicalIndicators(data) { const p = data.map(d => d.price); const ma = w => { const r = []; for (let i = 0; i < p.length; i++) r.push(i < w - 1 ? null : p.slice(i - w + 1, i + 1).reduce((a, b) => a + b, 0) / w); return r; }; return { ma50: ma(50), ma200: ma(200), rsi: calculateRSI(p, 14) }; }
