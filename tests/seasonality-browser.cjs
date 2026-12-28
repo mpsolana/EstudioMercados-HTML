@@ -22,6 +22,7 @@ const manifest=JSON.parse(fs.readFileSync(path.join(vendor,'manifest.json'),'utf
         assert.equal(january.positive,1);
         assert.equal(january.count,3);
         assert.equal(january.rate,1/3);
+        assert.ok(Math.abs(january.dispersion-.1)<1e-10);
         assert.ok(Math.abs(january.min+.1)<1e-10&&Math.abs(january.max-.1)<1e-10&&Math.abs(january.mean)<1e-10);
 
         const initial=await page.evaluate(async()=>{
@@ -31,17 +32,25 @@ const manifest=JSON.parse(fs.readFileSync(path.join(vendor,'manifest.json'),'utf
             return ['weeklyChart','monthlyChart','quarterlyChart'].map(id=>document.getElementById(id).data[0].y);
         });
         await page.locator('#seasonalityRangeToggle').check();
-        await page.waitForFunction(()=>['weeklyChart','monthlyChart','quarterlyChart'].every(id=>document.getElementById(id).data?.[1]?.yaxis==='y2'));
+        await page.waitForFunction(()=>['weeklyChart','monthlyChart','quarterlyChart'].every(id=>document.getElementById(id).data?.[2]?.yaxis==='y2'));
         const details=await page.evaluate(()=>['weeklyChart','monthlyChart','quarterlyChart'].map(id=>{
             const chart=document.getElementById(id);
-            return {mean:chart.data[0].y,range:chart.data[0].error_y.visible,success:chart.data[1].y,counts:chart.data[1].customdata};
+            return {mean:chart.data[0].y,range:chart.data[0].error_y.visible,dispersions:chart.data[1].y,
+                success:chart.data[2].y,counts:chart.data[2].customdata,annotations:chart.layout.annotations.length,
+                dispersionBetween:chart.layout.yaxis3.domain[0]>chart.layout.yaxis2.domain[1]&&chart.layout.yaxis3.domain[1]<chart.layout.yaxis.domain[0]};
         }));
         details.forEach((chart,i)=>{
             assert.equal(chart.range,true);
+            assert.ok(chart.annotations>0&&chart.dispersionBetween);
+            chart.dispersions.forEach((value,j)=>{if(chart.counts[j]?.[3]<2)assert.equal(value,null);});
             assert.deepEqual(chart.mean,initial[i]);
             chart.success.forEach((value,j)=>{if(value!==null)assert.equal(value,chart.counts[j][2]/chart.counts[j][3]);});
         });
-        if(process.env.GP_SEASONALITY_SCREENSHOT)await page.locator('#monthlyChart').screenshot({path:process.env.GP_SEASONALITY_SCREENSHOT,timeout:5000});
+        if(process.env.GP_SEASONALITY_SCREENSHOT){
+            const monthly=page.locator('#monthlyChart');
+            await monthly.evaluate(async el=>{el.style.width='510px';await Plotly.Plots.resize(el);});
+            await monthly.screenshot({path:process.env.GP_SEASONALITY_SCREENSHOT,timeout:5000});
+        }
         await page.locator('#seasonalityRangeToggle').uncheck();
         await page.waitForFunction(()=>['weeklyChart','monthlyChart','quarterlyChart'].every(id=>document.getElementById(id).data?.length===1));
         assert.deepEqual(await page.evaluate(()=>['weeklyChart','monthlyChart','quarterlyChart'].map(id=>document.getElementById(id).data[0].y)),initial);

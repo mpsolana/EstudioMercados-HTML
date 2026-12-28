@@ -9252,8 +9252,10 @@
                                 Mostrar rango y porcentaje de éxito
                             </label>
                             <p id="seasonalityRangeNote" class="mt-2 text-sm text-slate-600" hidden>
-                                El punto indica la media y el segmento abarca del mínimo al máximo. Abajo se muestra el
-                                porcentaje de muestras con rentabilidad mayor que cero. Pasa el cursor para ver los valores y el número de muestras.
+                                El punto azul marca la media y los extremos muestran el mínimo y el máximo. La dispersión es la
+                                desviación estándar muestral de los retornos del periodo, sin anualizar. Se calcula a partir de dos
+                                muestras. Abajo, el éxito mide cuántas muestras acabaron en positivo. Pasa el cursor para consultar
+                                los valores y el tamaño de la muestra de cualquier periodo, incluidas todas las semanas.
                             </p>
                         </div>
 
@@ -11613,7 +11615,7 @@
                         if (!values.length) return null;
                         const positive = values.filter(value => value > 0).length;
                         return {mean:getMean(values), min:Math.min(...values), max:Math.max(...values),
-                            count:values.length, positive, rate:positive/values.length};
+                            count:values.length, positive, rate:positive/values.length, dispersion:FinanceCore.stdev(values)};
                     });
                 }
                 const weeks = frequency === 'D' ? samples(53, date => {
@@ -11646,20 +11648,46 @@
                 const mean = stats.map(row=>row?.mean??null);
                 const counts = stats.map(row=>row&&[fmtPct(row.min),fmtPct(row.max),row.positive,row.count]);
                 const rate = stats.map(row=>row?.rate??null);
+                const dispersion = stats.map(row=>Number.isFinite(row?.dispersion)?row.dispersion:null);
+                const observed = stats.filter(Boolean);
+                const low = observed.length ? Math.min(...observed.map(row=>row.min),0) : 0;
+                const high = observed.length ? Math.max(...observed.map(row=>row.max),0) : 0;
+                const padding = Math.max(.002,(high-low)*.18);
+                const labelPeriods = new Set(ticks);
+                const formatter = new Intl.NumberFormat('es-ES',{style:'percent',maximumFractionDigits:1});
+                const formatLabel = value => formatter.format(value).replace(/\s/g,'');
+                const annotations = stats.flatMap((row,index)=>{
+                    if (!row || !labelPeriods.has(periods[index])) return [];
+                    const anchor = {xref:'x',yref:'y',x:periods[index],showarrow:false};
+                    const middle = {...anchor,y:row.mean,text:'<b>'+formatLabel(row.mean)+'</b>',font:{size:10,color:'#1b4e76'},
+                        yanchor:'bottom',yshift:5,bgcolor:'rgba(255,255,255,.91)',borderpad:1};
+                    if (row.max===row.min) return [middle];
+                    const distance = 245*(row.max-row.mean)/(high-low+2*padding);
+                    const extreme = {...anchor,font:{size:9,color:'#52687d'}};
+                    return [
+                        {...extreme,y:row.max,text:formatLabel(row.max),yanchor:'bottom',yshift:Math.max(4,18-distance)},
+                        middle,
+                        {...extreme,y:row.min,text:formatLabel(row.min),yanchor:'top',yshift:-4}
+                    ];
+                });
                 return FinancialVisuals.newPlot(id, [
-                    {x:periods,y:mean,type:'scatter',mode:'markers',name:'Media y rango',marker:{size:weekly?6:9},
-                        error_y:{type:'data',symmetric:false,visible:true,color:'#637e96',thickness:1.5,width:weekly?3:7,
+                    {x:periods,y:mean,type:'scatter',mode:'markers',name:'Media y rango',marker:{size:weekly?6:8},
+                        error_y:{type:'data',symmetric:false,visible:true,color:'#637e96',thickness:1.5,width:weekly?3:6,
                             array:stats.map(row=>row?row.max-row.mean:0),arrayminus:stats.map(row=>row?row.mean-row.min:0)},
                         customdata:counts,
                         hovertemplate:'%{x}<br>Media: %{y:.2%}<br>Mínimo: %{customdata[0]}<br>Máximo: %{customdata[1]}<br>Muestras: %{customdata[3]}<extra></extra>'},
+                    {x:periods,y:dispersion,yaxis:'y3',type:'scatter',mode:'lines+markers',name:'Dispersión (desv. estándar)',
+                        line:{width:1.5},marker:{size:weekly?4:6},customdata:counts,
+                        hovertemplate:'%{x}<br>Desviación estándar muestral: %{y:.2%}<br>Muestras: %{customdata[3]}<extra></extra>'},
                     {x:periods,y:rate,yaxis:'y2',type:'bar',name:'% de éxito',text:rate.map(value=>value===null?'':(value*100).toFixed(weekly?0:1)+'%'),
-                        textposition:'outside',textangle:weekly?-90:0,textfont:{size:weekly?9:11},
+                        textposition:'outside',textangle:weekly?-90:0,textfont:{size:weekly?9:10},
                         customdata:counts,hovertemplate:'%{x}<br>Éxito: %{y:.2%}<br>Positivas: %{customdata[2]} de %{customdata[3]}<extra></extra>'}
                 ], {
-                    margin:{t:16,l:63,r:13,b:40},showlegend:false,
+                    height:550,margin:{t:16,l:63,r:20,b:45},showlegend:false,annotations,
                     xaxis:{anchor:'y2',type:'category',categoryorder:'array',categoryarray:periods,tickmode:'array',tickvals:ticks},
-                    yaxis:{domain:[.39,1],title:'Rentabilidad',tickformat:'.0%',automargin:true},
-                    yaxis2:{domain:[0,.29],title:'Éxito',tickformat:'.0%',range:[0,1.42],tickvals:[0,.5,1],automargin:true}
+                    yaxis:{domain:[.49,1],title:'Rentabilidad',tickformat:'.0%',range:[low-padding,high+padding],automargin:true},
+                    yaxis3:{domain:[.26,.43],title:'Dispersión',tickformat:'.1%',nticks:4,rangemode:'tozero',automargin:true},
+                    yaxis2:{domain:[0,.19],title:'Éxito',tickformat:'.0%',range:[0,1.42],tickvals:[0,.5,1],automargin:true}
                 }, {responsive:true});
             }
 
@@ -11676,7 +11704,7 @@
                 return Promise.all(chartSpecs.map(({id,labels,stats,empty=null}) => {
                     const weekly = id === 'weeklyChart';
                     const chart = document.getElementById(id);
-                    if (chart) chart.style.height = detailed?'410px':'350px';
+                    if (chart) chart.style.height = detailed&&stats?'550px':'350px';
                     if (!stats) {
                         if (chart?._fullLayout) Plotly.purge(chart);
                         renderUnavailableChartMessage(id, `Estacionalidad semanal no disponible con frecuencia ${frequencyLabel(data.frequency).toLowerCase()}. Carga una serie diaria para analizar patrones por semana.`);
@@ -11685,7 +11713,7 @@
                     if (detailed) return renderSeasonalityRange(id,labels,stats,weekly);
                     const y=stats.map(row=>row?.mean??empty);
                     return FinancialVisuals.newPlot(id, [{x:labels,y,text:y.map(fmtPct),textposition:weekly?'outside':'auto',type:'bar'}],
-                        {margin:{t:20,l:50,r:20,b:40}}, {responsive:true});
+                        {height:350,margin:{t:20,l:50,r:20,b:40}}, {responsive:true});
                 }));
             }
 
